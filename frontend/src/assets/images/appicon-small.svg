@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs><linearGradient id="appicon-tile" x1=".1" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#ff9a45"/><stop offset=".5" stop-color="#ff6a22"/><stop offset="1" stop-color="#f1430b"/></linearGradient><linearGradient id="appicon-box" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffe9d8"/></linearGradient><linearGradient id="appicon-body" gradientUnits="userSpaceOnUse" x1="0" y1="400" x2="0" y2="772"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffe9d8"/></linearGradient></defs>
+<rect width="1024" height="1024" rx="232" fill="url(#appicon-tile)"/>
+<path d="M704 288 L752 560" stroke="#1f2638" stroke-width="64"/>
+<path d="M104 784 C104 648 176 568 288 568 H512 C560 568 578 596 584 640 L588 672 H616 L644 432 C650 384 740 384 750 432 L776 600 C860 600 920 640 944 704 L776 784 L616 800 H288z" fill="#fff4ea"/>
+<circle cx="272" cy="784" r="144" fill="#1f2638"/><circle cx="272" cy="784" r="52" fill="#fff3e8"/><circle cx="776" cy="784" r="144" fill="#1f2638"/><circle cx="776" cy="784" r="52" fill="#fff3e8"/>
+<rect x="128" y="512" width="448" height="80" rx="32" fill="#1f2638"/>
+<path d="M592 288 H728" stroke="#1f2638" stroke-width="72" stroke-linecap="round"/>
+<circle cx="768" cy="448" r="56" fill="#ffd15c"/>
+<rect x="96" y="112" width="416" height="384" rx="72" fill="#fff"/>
+<path d="M176 256 H432 A128 128 0 0 1 176 256z" fill="#f4520f"/>
+</svg>

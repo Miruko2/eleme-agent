@@ -42,7 +42,7 @@ svg { display: block; }
 [hidden] { display: none !important; }
 
 /* Line icons share one drawing style. */
-.brand-mark svg, .header-fact svg, .island-switch svg, .win-btn svg, .metric-icon svg, .step-node svg,
+.header-fact svg, .island-switch svg, .win-btn svg, .metric-icon svg, .step-node svg,
 .copy-btn svg, .info-icon svg, .address-chevron svg, .address-tool svg, .address-card-mark svg, .btn svg, .trust-bar svg, .island-pod-icon svg, .island-icon-btn svg, .island-chip-btn svg {
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
@@ -74,19 +74,11 @@ body.is-native .shell { min-height: calc(100vh - 2px); }
 .header-side, .header-side * { --wails-draggable: no-drag; }
 .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .brand-mark {
-  flex: 0 0 46px; width: 46px; height: 46px; display: grid; place-items: center; color: #fff;
-  border-radius: 14px; background: linear-gradient(150deg, #ff7f35, #fb4d12);
-  box-shadow: 0 6px 14px rgba(239, 77, 16, .24);
+  flex: 0 0 48px; width: 48px; height: 48px;
+  border-radius: 12px; box-shadow: 0 6px 14px rgba(239, 77, 16, .24);
 }
-.brand-mark svg { width: 29px; height: 29px; }
-.is-live .brand-mark .steam, .brand-mark:hover .steam { animation: steam 2.8s ease-in-out infinite; }
-.brand-mark .steam:nth-of-type(3) { animation-delay: .35s; }
-.brand-mark .steam:nth-of-type(4) { animation-delay: .7s; }
-@keyframes steam {
-  0% { opacity: 0; transform: translateY(2.5px); }
-  40% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-2.5px); }
-}
+.is-live .brand-mark .ride, .brand-mark:hover .ride { animation: ride .5s ease-in-out infinite; }
+@keyframes ride { 50% { transform: translateY(-16px); } } /* in the units of the icon: under one pixel */
 .brand-line { display: flex; align-items: baseline; gap: 9px; }
 h1 { font-family: var(--display); font-size: 23px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
 .version-tag { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

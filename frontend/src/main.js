@@ -21,6 +21,7 @@ import {
 } from '../wailsjs/go/main/App';
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {animate, celebrate, ping, rollText, setHTML, setText, wait} from './motion.js';
+import APP_ICON from './assets/images/appicon.svg?raw';
 import {journeyStage, SCENE, SCOOTER, skyFor} from './scene.js';
 import './app.css';
 
@@ -47,7 +48,7 @@ const ICONS = {
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.8"/></svg>',
   rider: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17.5a7 7 0 0 1 14 0"/><circle cx="12" cy="8" r="3.4"/><path d="M3.5 19.5h17"/></svg>',
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-5.5 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.5 12 21 12 21z"/><circle cx="12" cy="10" r="2.2"/></svg>',
-  bowl: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h17a8.5 8.5 0 0 1-17 0z"/><path class="steam" d="M8 8.5c0-1.6 1.4-2 1.4-3.5"/><path class="steam" d="M12 8.5c0-1.6 1.4-2 1.4-3.5"/><path class="steam" d="M16 8.5c0-1.6 1.4-2 1.4-3.5"/></svg>',
+  bowl: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h17a8.5 8.5 0 0 1-17 0z"/><path d="M8 8.5c0-1.6 1.4-2 1.4-3.5"/><path d="M12 8.5c0-1.6 1.4-2 1.4-3.5"/><path d="M16 8.5c0-1.6 1.4-2 1.4-3.5"/></svg>',
   external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M10 6H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>',
   receipt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M14 7l5 5-5 5"/></svg>',
@@ -231,7 +232,7 @@ app.innerHTML = `
     <main class="shell">
       <header class="topbar">
         <div class="brand">
-          <div class="brand-mark">${ICONS.bowl}</div>
+          <div class="brand-mark" aria-hidden="true">${APP_ICON}</div>
           <div class="brand-copy">
             <div class="brand-line"><h1>饿了么 Agent</h1><span class="version-tag">v0.4.0</span></div>
             <p>帮你找店、选餐、加购，也替你盯着那顿饭什么时候到。</p>
