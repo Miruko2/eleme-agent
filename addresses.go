@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/chromedp/chromedp"
 )
+
+// addressTimeout is how long the official page may take to show the addresses.
+const addressTimeout = 6 * time.Second
 
 var addressIDRE = regexp.MustCompile(`^addr_[a-f0-9]{16}$`)
 
@@ -97,6 +101,28 @@ func (b *BrowserManager) readRawAddressCards(ctx context.Context) ([]rawAddressC
 	return cards, nil
 }
 
+// waitForAddressCards reads the address cards once two readings agree. The page
+// draws them some time after it has opened, so an empty list is only believed
+// after addressTimeout.
+func (b *BrowserManager) waitForAddressCards(ctx context.Context) ([]rawAddressCard, error) {
+	var previous []rawAddressCard
+	for deadline := time.Now().Add(addressTimeout); ; {
+		cards, err := b.readRawAddressCards(ctx)
+		late := !time.Now().Before(deadline)
+		var actionErr *ActionError
+		if err != nil && (late || ctx.Err() != nil || asActionError(err, &actionErr)) {
+			return nil, err
+		}
+		if err == nil && (late || len(cards) > 0 && slices.Equal(cards, previous)) {
+			return cards, nil
+		}
+		previous = cards
+		if err := b.run(ctx, chromedp.Sleep(400*time.Millisecond)); err != nil {
+			return nil, err
+		}
+	}
+}
+
 // ensureAddressBook opens the official address picker from the H5 home page.
 // It only clicks ordinary address/location entries; login remains manual.
 func (b *BrowserManager) ensureAddressBook(ctx context.Context) error {
@@ -167,7 +193,7 @@ func (b *BrowserManager) ListAddresses(ctx context.Context) (*AddressList, error
 	if err := b.ensureAddressBook(ctx); err != nil {
 		return nil, err
 	}
-	cards, err := b.readRawAddressCards(ctx)
+	cards, err := b.waitForAddressCards(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +235,7 @@ func (b *BrowserManager) SelectAddress(ctx context.Context, addressID, alias str
 	if err := b.ensureAddressBook(ctx); err != nil {
 		return nil, err
 	}
-	cards, err := b.readRawAddressCards(ctx)
+	cards, err := b.waitForAddressCards(ctx)
 	if err != nil {
 		return nil, err
 	}

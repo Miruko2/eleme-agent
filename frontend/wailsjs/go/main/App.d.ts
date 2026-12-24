@@ -18,6 +18,8 @@ export function GetTracker():Promise<main.Tracker>;
 
 export function GetWindowMode():Promise<string>;
 
+export function IslandGrabbed():Promise<void>;
+
 export function MinimizeWindow():Promise<void>;
 
 export function OpenEleme():Promise<main.Tracker>;
@@ -26,7 +28,11 @@ export function OpenOrders():Promise<main.Tracker>;
 
 export function SetAlertDistance(arg1:number):Promise<void>;
 
+export function SetIslandVertical(arg1:boolean):Promise<string>;
+
 export function SetWindowMode(arg1:string):Promise<string>;
+
+export function ShowBrowser():Promise<void>;
 
 export function StartMonitoring(arg1:number):Promise<string>;
 

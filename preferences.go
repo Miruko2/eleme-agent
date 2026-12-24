@@ -31,6 +31,7 @@ type AddressPreferences struct {
 	Default    *SavedAddress `json:"default_address,omitempty"`
 	AlertM     int           `json:"alert_within_m,omitempty"` // notify when the rider is this close; 0 is off
 	WindowMode string        `json:"window_mode,omitempty"`    // "dashboard" or "island"
+	IslandDock string        `json:"island_dock,omitempty"`    // "left" or "right" when the island stands at an edge
 	UpdatedAt  string        `json:"updated_at,omitempty"`
 }
 
@@ -132,13 +133,21 @@ func (s *PreferencesStore) SaveWindowMode(mode string) error {
 	return s.write(prefs)
 }
 
-func normalizeSavedWindowMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "island", "island-expanded":
-		return "island"
-	default:
-		return "dashboard"
+func (s *PreferencesStore) SaveIslandDock(edge string) error {
+	prefs, err := s.Load()
+	if err != nil || prefs.IslandDock == edge {
+		return err
 	}
+	prefs.IslandDock = edge
+	prefs.UpdatedAt = nowRFC3339()
+	return s.write(prefs)
+}
+
+func normalizeSavedWindowMode(mode string) string {
+	if isIslandMode(strings.ToLower(strings.TrimSpace(mode))) {
+		return windowModeIsland
+	}
+	return windowModeDashboard
 }
 
 func (s *PreferencesStore) ClearDefault() error {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -90,6 +91,10 @@ func main() {
 	app.startFromMCP, app.startAutoTrack, _, modeOverride = parseDashboardFlags(os.Args[1:])
 	if metres, ok := parseAlertDistanceFlag(os.Args[1:]); ok {
 		_ = app.SetAlertDistance(metres)
+	}
+	app.startPayment = slices.Contains(os.Args[1:], dashboardFlagPayment)
+	if app.startPayment && modeOverride == "" {
+		modeOverride = windowModeIsland // the browser is what the user has to see
 	}
 	if modeOverride != "" {
 		app.windowMode = modeOverride

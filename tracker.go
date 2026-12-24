@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type Tracker struct {
 	Stale         bool           `json:"stale,omitempty"`          // the last reload failed; this is an earlier reading
 	Fingerprint   string         `json:"fingerprint"`
 	Error         string         `json:"error,omitempty"`
+	PayReady      bool           `json:"pay_ready,omitempty"`     // it is the user's turn to check the order and pay
 	AlertProblem  string         `json:"alert_problem,omitempty"` // why the desktop app cannot send notifications
 	SavedAddress  *SavedAddress  `json:"saved_address"`
 }
@@ -72,9 +74,11 @@ var statusRules = []statusRule{
 	{"cancelled", "已取消", -1, []string{"已取消", "订单已取消", "交易关闭", "订单已关闭", "支付超时", "商家拒单", "订单失败", "已失效"}},
 	{"refunded", "已退款", -1, []string{"已退款", "退款成功", "已原路退回"}},
 	{"pending_payment", "待支付", 0, []string{"待支付", "等待支付", "待付款", "等待付款", "未支付"}},
+	// Arriving at the merchant must not be taken for arriving at the user.
+	{"rider_assigned", "骑手已接单", 2, []string{"骑手已到达商家", "骑手已经到达商家", "骑手已到商家", "骑手到达商家", "骑手已抵达商家"}},
 	{"arriving", "即将送达", 4, []string{"即将送达", "马上送达", "即将到达", "即将送到", "已到达附近", "骑手已到达", "已经到达", "正在为您送达"}},
-	{"delivering", "配送中", 4, []string{"配送中", "派送中", "正在配送", "正在派送", "正在送往", "正在送货", "正在送餐", "送货中", "送餐中"}},
-	{"picked_up", "骑手已取餐", 3, []string{"已完成取餐", "完成取餐", "已取餐", "已取货", "取餐完成", "已从商家取餐"}},
+	{"delivering", "配送中", 4, []string{"配送中", "派送中", "正在配送", "正在派送", "正在送往", "正在送货", "正在送餐", "送货中", "送餐中", "正在为您送", "正在赶往您", "正在前往您", "正在向您赶来", "正在送达", "配送途中", "送餐途中"}},
+	{"picked_up", "骑手已取餐", 3, []string{"已完成取餐", "完成取餐", "已取餐", "已取货", "取餐完成", "已从商家取餐", "已取到餐", "已取到货", "已拿到餐", "已从商家出发"}},
 	{"picking_up", "骑手取餐中", 2, []string{"正在取货", "正在取餐", "正在店内取", "取货中", "取餐中"}},
 	{"rider_assigned", "骑手已接单", 2, []string{"骑手已接单", "骑手接单成功", "骑手正在前往商家", "骑手正前往商家", "骑手正在赶往商家", "骑手正在赶来", "已分配骑手", "骑手待取餐", "骑手等待取餐", "骑手已到店", "骑手到店"}},
 	{"preparing", "商家备餐中", 1, []string{"备餐中", "正在备餐", "商家制作中", "制作中", "正在制作", "商家已出餐", "待骑手取餐", "等待骑手取餐", "等待骑手接单", "商家准备中"}},
@@ -82,7 +86,13 @@ var statusRules = []statusRule{
 	{"submitted", "已下单", 0, []string{"订单已提交", "已下单", "等待商家接单", "待商家接单", "待接单", "等待商家确认", "订单确认中"}},
 }
 
+// statusWording evens out how the site varies the same status: "骑士正赶往商家"
+// and "骑手正在赶往商家", "第三方骑士" for couriers of other platforms, 你 and 您.
+var statusWording = strings.NewReplacer("骑士", "骑手", "正在", "正", "你", "您")
+
 var (
+	// "已为您在20分钟内送达", but not "已为您加速，预计20分钟内送达".
+	deliveredRE   = regexp.MustCompile(`已(?:为您|帮您)?(?:在|于|仅用|用时|提前|准时|按时|超时|成功|\d{1,2}[:：]\d{2}|\d+(?:分钟|小时|分|秒)|内)*送达`)
 	phoneRE       = regexp.MustCompile(`1[3-9]\d{9}`)
 	orderDigitsRE = regexp.MustCompile(`\d[\d ]{5,}\d`)
 	inlineOrderRE = regexp.MustCompile(`订单(?:号|编号)[：:\s]*([0-9][0-9 ]{5,}[0-9])`)
@@ -135,14 +145,13 @@ func classifyStatus(candidate string) (statusRule, bool) {
 	if candidate == "" || utf8.RuneCountInString(candidate) > 80 {
 		return statusRule{}, false
 	}
-	// The site uses both words, also as "第三方骑士" for couriers of other platforms.
-	candidate = strings.ReplaceAll(candidate, "骑士", "骑手")
-	if candidate == "已完成" || candidate == "订单已送达" {
+	candidate = statusWording.Replace(candidate)
+	if candidate == "已完成" || deliveredRE.MatchString(candidate) {
 		return statusRules[0], true
 	}
 	for _, rule := range statusRules {
 		for _, needle := range rule.needle {
-			if strings.Contains(candidate, needle) {
+			if strings.Contains(candidate, statusWording.Replace(needle)) {
 				return rule, true
 			}
 		}
@@ -150,8 +159,16 @@ func classifyStatus(candidate string) (statusRule, bool) {
 	return statusRule{}, false
 }
 
+var onTheWay = statusRule{key: "delivering", label: "配送中", stage: 4}
+
 // over is true for a status that ends the order.
 func (r statusRule) over() bool { return r.stage < 0 || r.stage >= len(stageLabels)-1 }
+
+// reviewable is true when the page of an order asks for a review and no longer
+// offers to hurry or cancel the order.
+func reviewable(lines []string) bool {
+	return slices.Contains(lines, "去评价") && !slices.Contains(lines, "催单") && !slices.Contains(lines, "取消订单")
+}
 
 // statusHeading cleans up the dedicated status heading; "" when there is none.
 func statusHeading(titleHint string) string {
@@ -329,10 +346,23 @@ func extractHighlights(lines []string, rawStatus string) []string {
 func ParseOrderProgress(raw, titleHint string) *OrderProgress {
 	lines := joinSplitLabels(normalizeLines(raw))
 	rawStatus, rule, ok := extractStatus(lines, titleHint)
+	distance, metres := extractDistance(lines)
+	// When the heading uses words that are not known, the rest of the page can
+	// still tell. The map measures to the merchant until the food is picked up
+	// and to the user after that, and reviews open once the order has arrived.
+	if heading := statusHeading(titleHint); heading != "" {
+		if _, known := classifyStatus(heading); !known {
+			switch {
+			case metres > 0 && rule.stage < 3:
+				rawStatus, rule, ok = heading, onTheWay, true
+			case metres == 0 && reviewable(lines):
+				rawStatus, rule, ok = heading, statusRules[0], true
+			}
+		}
+	}
 	if !ok {
 		return nil
 	}
-	distance, metres := extractDistance(lines)
 	progress := &OrderProgress{
 		StatusKey:   rule.key,
 		StatusLabel: rule.label,

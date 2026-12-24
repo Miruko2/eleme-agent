@@ -18,6 +18,7 @@ const (
 	dashboardFlagFocus     = "--focus"
 	dashboardFlagIsland    = "--island"
 	dashboardFlagDashboard = "--dashboard"
+	dashboardFlagPayment   = "--payment"
 	dashboardFlagAlert     = "--alert-distance="
 	dashboardUniqueID      = "com.eleme-agent.dashboard.v1"
 	dashboardDisabledEnv   = "ELEME_AGENT_NO_DASHBOARD"
@@ -172,6 +173,28 @@ func (d *dashboardLauncher) ShowWithAlert(autoTrack bool, mode string, metres in
 	return d.show(autoTrack, mode, &metres)
 }
 
+// AskPayment tells the desktop window that the user has to pay now. It does not
+// take the focus: the browser window is the one to look at.
+func (d *dashboardLauncher) AskPayment() error {
+	if d == nil {
+		return errors.New("桌面看板启动器未初始化")
+	}
+	d.mu.Lock()
+	if d.disabled {
+		d.mu.Unlock()
+		return errDashboardDisabled()
+	}
+	d.startedOnce = true
+	d.lastLaunch, d.lastTrack = d.now(), true
+	start := d.start
+	d.mu.Unlock()
+	return start([]string{dashboardFlagFromMCP, dashboardFlagAutoTrack, dashboardFlagPayment})
+}
+
+func errDashboardDisabled() error {
+	return &ActionError{Code: "dashboard_disabled", Message: "当前 MCP 进程已通过 --no-dashboard 或 ELEME_AGENT_NO_DASHBOARD 禁用自动打开桌面看板。"}
+}
+
 func (d *dashboardLauncher) show(autoTrack bool, mode string, alertDistance *int) error {
 	if d == nil {
 		return errors.New("桌面看板启动器未初始化")
@@ -183,7 +206,7 @@ func (d *dashboardLauncher) show(autoTrack bool, mode string, alertDistance *int
 	d.mu.Lock()
 	if d.disabled {
 		d.mu.Unlock()
-		return &ActionError{Code: "dashboard_disabled", Message: "当前 MCP 进程已通过 --no-dashboard 或 ELEME_AGENT_NO_DASHBOARD 禁用自动打开桌面看板。"}
+		return errDashboardDisabled()
 	}
 	d.startedOnce = true
 	d.lastLaunch = d.now()

@@ -67,6 +67,9 @@ type BrowserManager struct {
 	refreshEverySlow time.Duration
 	refreshIdle      time.Duration
 	refreshHeld      time.Duration
+	openGrace        time.Duration // how long a page may take to show what it is
+
+	raiseWindow func(pid uint32, focus bool) bool // brings the browser window to the front
 }
 
 func NewBrowserManager() *BrowserManager {
@@ -94,6 +97,8 @@ func NewBrowserManager() *BrowserManager {
 		refreshEverySlow: defaultRefreshEverySlow,
 		refreshIdle:      defaultRefreshIdle,
 		refreshHeld:      defaultRefreshHeld,
+		openGrace:        defaultOpenGrace,
+		raiseWindow:      raiseBrowser,
 	}
 }
 
@@ -320,6 +325,10 @@ function elemeInside(outer, inner){
 }
 function elemeAttr(el, name){ return elemeClean(el && el.getAttribute && el.getAttribute(name) || ''); }
 function elemeSquash(s){ return String(s == null ? '' : s).replace(/[\s\u200b-\u200d\ufeff]+/g,''); }
+// Nobody needs a phone number to order or to follow an order.
+function elemeHidePhones(s){
+  return String(s == null ? '' : s).replace(/(^|\D)(?:(?:\+|00)?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g, '$1[手机号已隐藏]');
+}
 function elemeActiveElement(){
   var el=document.activeElement;
   while(el && el.shadowRoot && el.shadowRoot.activeElement) el=el.shadowRoot.activeElement;
@@ -466,11 +475,11 @@ func (b *BrowserManager) TrackerExisting(ctx context.Context) (*Tracker, error) 
 }
 
 func (b *BrowserManager) trackerMode(ctx context.Context, launch bool) (*Tracker, error) {
-	state, err := b.readPageStateRetryMode(ctx, launch)
+	_, tracker, err := b.readSettled(ctx, launch)
 	if err != nil {
 		return nil, err
 	}
-	return b.withDialogNotice(b.trackerFromState(state)), nil
+	return b.withDialogNotice(tracker), nil
 }
 
 func (b *BrowserManager) withDialogNotice(tracker *Tracker) *Tracker {
@@ -578,13 +587,13 @@ const observeJS = `(function(){` + jsCore + `
   function mark(el, role, label){
     if(!el || refs.length>=150 || !elemeVisible(el)) return;
     if(seen.indexOf(el)>=0) return;
-    label=elemeClean(label);
+    label=elemeHidePhones(elemeClean(label));
     if(!label) return;
     if(label.length>90) label=label.slice(0,90)+'…';
     var tag=el.tagName || '';
     var ref='e'+(refs.length+1);
     var aria=el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title') || '');
-    seen.push(el); refs.push({ref:ref,role:role,label:label,tag:tag.toLowerCase(),hint:elemeClean(aria).slice(0,60)});
+    seen.push(el); refs.push({ref:ref,role:role,label:label,tag:tag.toLowerCase(),hint:elemeHidePhones(elemeClean(aria)).slice(0,60)});
     try{ el.setAttribute('data-eleme-ref',ref); }catch(e){}
   }
   function alreadyCovered(el){
@@ -633,7 +642,7 @@ const observeJS = `(function(){` + jsCore + `
       if(!label) label=el.getAttribute('aria-label') || el.getAttribute('title') || '';
     }
     var before=refs.length;
-    mark(el,role,label.slice(0,120));
+    mark(el,role,label);
     if(refs.length>before) seenSemantic.push(el);
   }
   for(var j=0;j<all.length && refs.length<150;j++){
@@ -663,8 +672,8 @@ const observeJS = `(function(){` + jsCore + `
     var ll=alt || ('[控件:'+(classHint || 'icon')+']');
     mark(icon,'control',ll);
   }
-  var text=elemeTextOf(document.body); if(text.length>22000) text=text.slice(0,22000)+'\n…';
-  return JSON.stringify({url:location.href,title:elemeClean(document.title),text:text,items:refs});
+  var text=elemeHidePhones(elemeTextOf(document.body)); if(text.length>22000) text=text.slice(0,22000)+'\n…';
+  return JSON.stringify({url:location.href,title:elemeHidePhones(elemeClean(document.title)),text:text,items:refs});
 })()`
 
 // Observe reads rendered text plus a bounded list of visible controls. It is
@@ -926,7 +935,7 @@ func (b *BrowserManager) ClickRef(ctx context.Context, ref string) (string, erro
 	if after != nil {
 		_, page = ClassifyPage(after.URL)
 	}
-	message := fmt.Sprintf("已点击 %s（%s）。当前页面：%s。页面可能仍在加载，请重新观察确认结果。", ref, truncateRunes(info.Label, 36), page)
+	message := fmt.Sprintf("已点击 %s（%s）。当前页面：%s。页面可能仍在加载，请重新观察确认结果。", ref, truncateRunes(maskPhones(info.Label), 36), page)
 	if notice := b.dialogs.takeNotice(); notice != "" {
 		message += notice
 	}

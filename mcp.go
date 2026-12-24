@@ -16,6 +16,10 @@ type trackArgs struct {
 	OrderID string `json:"order_id,omitempty" jsonschema:"optional human-readable hint only; progress is always read from the currently visible official page"`
 }
 
+type openOrdersArgs struct {
+	UserPaid bool `json:"user_paid,omitempty" jsonschema:"set true only after the user has said that they paid, e.g. on their phone, while the browser still shows the payment page. The orders then open in a new tab and the payment page stays as it is."`
+}
+
 type observeArgs struct {
 	MaxTextChars int `json:"max_text_chars,omitempty" jsonschema:"maximum rendered characters to return, default 8000, max 24000"`
 	MaxElements  int `json:"max_elements,omitempty" jsonschema:"maximum interactive controls to return, default 120, max 150"`
@@ -86,9 +90,13 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_open_orders",
-		Description: "Open the user's official order list in the dedicated browser and launch the single-instance desktop dashboard with live tracking enabled. Use this to read live delivery progress. Requires the user to have logged in manually. Read-only.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
-		if err := manager.OpenOrders(ctx); err != nil {
+		Description: "Open the user's official order list in the dedicated browser and launch the single-instance desktop dashboard with live tracking enabled. Use this to read live delivery progress. Requires the user to have logged in manually. Read-only. Refuses with code payment_open while the user is on a payment page.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args openOrdersArgs) (*mcp.CallToolResult, any, error) {
+		open := manager.OpenOrders
+		if args.UserPaid {
+			open = manager.OpenOrdersAfterPaying
+		}
+		if err := open(ctx); err != nil {
 			return toolError(err), nil, nil
 		}
 		dashboard.Ensure(true)
@@ -293,6 +301,22 @@ func runMCP(noDashboard bool) error {
 			return toolError(err), nil, nil
 		}
 		return textToolResult(map[string]any{"ok": true, "message": message}), nil, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "eleme_hand_over_payment",
+		Description: "Call this once the checkout page is ready (address, items, coupon, tableware all set) and only the user's check and payment are left. Brings the dedicated browser window in front of the user's other windows without taking the keyboard focus, shows a 去付款 button on the desktop Dynamic Island, and starts live tracking so the desktop app notices the payment. It clicks nothing and never submits or pays. Afterwards tell the user the shop, items, address and total, ask them to pay in that window, and stop touching the browser until they say they have paid. Returns nothing_to_pay when the browser is not on a checkout or payment page.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
+		tracker, err := manager.HandOverPayment(ctx)
+		if tracker == nil {
+			return toolError(err), nil, nil
+		}
+		island := dashboard.AskPayment()
+		message := "已把独立浏览器窗口带到用户面前，请用户核对地址、餐品和金额后亲自付款。"
+		if err != nil {
+			message = "没能把独立浏览器窗口带到前面，请告诉用户从任务栏切换到它，核对后亲自付款。"
+		}
+		return textToolResult(map[string]any{"ok": true, "page_kind": tracker.PageKind, "window_shown": err == nil, "island_shown": island == nil, "message": message}), nil, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{

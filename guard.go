@@ -22,6 +22,7 @@ type targetInfo struct {
 	URL      string  `json:"url"`
 	Tag      string  `json:"tag"`
 	Class    string  `json:"class"`
+	Role     string  `json:"role"`
 	Label    string  `json:"label"`
 	Aria     string  `json:"aria"`
 	Title    string  `json:"title"`
@@ -77,6 +78,7 @@ var (
 	// that changes the order, or answers a question about it, is left to the
 	// human; the names of tabs and states are not such labels.
 	orderChangeRE = regexpCompile(`取消|退款|退单|退货|售后|撤销|不要了|确认收|删除`)
+	refundTabRE   = regexpCompile(`^(退款|售后|退款[/·]?售后)$`)
 	harmlessOrder = strings.NewReplacer("已取消", "", "已退款", "", "退款/售后", "", "退款·售后", "", "退款售后", "")
 	// confirmRE matches buttons that only say yes, and riskyQuestionRE what they
 	// must not say yes to on any page.
@@ -113,6 +115,18 @@ func isOfficialInteractiveHost(host string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// isOfficialPageHost also accepts the origins the site itself moves on to: its
+// own payment page and the orders of supermarkets. They are read and followed
+// like the others, but automated clicks and typing stay off them.
+func isOfficialPageHost(host string) bool {
+	switch strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), ".")) {
+	case "tb.ele.me", "r.ele.me":
+		return true
+	default:
+		return isOfficialInteractiveHost(host)
 	}
 }
 
@@ -175,6 +189,9 @@ func (b *BrowserManager) checkInteractiveURL(rawURL string) error {
 	if home, err := url.Parse(b.homeURL); err == nil {
 		allowedHome = strings.EqualFold(parsed.Scheme, home.Scheme) && strings.EqualFold(parsed.Host, home.Host)
 	}
+	if !allowedEleme && !allowedHome && scheme == "https" && isOfficialPageHost(host) {
+		return &ActionError{Code: "human_confirmation_required", Message: "这是饿了么的超市便利或付款相关页面，程序只读取内容，不会代为点击或输入，请用户在可见浏览器中亲自操作。"}
+	}
 	if !allowedEleme && !allowedHome {
 		return &ActionError{Code: "human_confirmation_required", Message: "当前页面已离开饿了么官方域名，出于安全考虑程序不会代为点击或输入，请用户在可见浏览器中亲自核对并操作。"}
 	}
@@ -191,11 +208,16 @@ func guardClick(pageKind string, info *targetInfo) error {
 
 	orderPage := pageKind == "orders" || pageKind == "order_detail"
 	label := strings.Join([]string{info.Label, info.Aria, info.Title}, " ")
+	// The order list has a tab for refunds, which only filters the list.
+	refundTab := pageKind == "orders" && info.Role == "tab" && info.Hit == "self"
+	for _, text := range []string{info.Label, info.Aria, info.Title, info.HitLabel} {
+		refundTab = refundTab && (compactText(text) == "" || refundTabRE.MatchString(compactText(text)))
+	}
 	for _, text := range []string{info.Label, info.Aria, info.Title, label, info.HitLabel} {
 		if isGuardedLabel(text) {
 			return refuse
 		}
-		if orderPage && isOrderChange(text) || confirmsRisk(text, info.Dialog) {
+		if orderPage && !refundTab && isOrderChange(text) || confirmsRisk(text, info.Dialog) {
 			return refuse
 		}
 		if pageKind == "addresses" && bareAddressMutationRE.MatchString(compactText(text)) {
@@ -323,7 +345,7 @@ const targetInfoJS = `
   var isInput=el.tagName==='INPUT' || el.tagName==='TEXTAREA';
   var label=isInput && !/^(submit|button|image|reset)$/i.test(el.type||'') ? '' : words(el);
   return JSON.stringify({
-    found:true, url:location.href, tag:String(el.tagName||'').toLowerCase(), class:String(elemeAttr(el,'class')+' '+(el.id||'')).slice(0,220), label:label.slice(0,2000),
+    found:true, url:location.href, tag:String(el.tagName||'').toLowerCase(), class:String(elemeAttr(el,'class')+' '+(el.id||'')).slice(0,220), role:elemeAttr(el,'role').toLowerCase(), label:label.slice(0,2000),
     aria:elemeAttr(el,'aria-label'), title:elemeAttr(el,'title'), type:String((box.type||el.type)||'').toLowerCase(),
     disabled:!!el.disabled || el.getAttribute('aria-disabled')==='true' || !!(cs && cs.pointerEvents==='none'),
     x:x, y:y, width:r.width, height:r.height,

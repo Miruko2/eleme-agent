@@ -83,6 +83,7 @@ export namespace main {
 	    stale?: boolean;
 	    fingerprint: string;
 	    error?: string;
+	    pay_ready?: boolean;
 	    alert_problem?: string;
 	    saved_address?: SavedAddress;
 	
@@ -106,6 +107,7 @@ export namespace main {
 	        this.stale = source["stale"];
 	        this.fingerprint = source["fingerprint"];
 	        this.error = source["error"];
+	        this.pay_ready = source["pay_ready"];
 	        this.alert_problem = source["alert_problem"];
 	        this.saved_address = this.convertValues(source["saved_address"], SavedAddress);
 	    }

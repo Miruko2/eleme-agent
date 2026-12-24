@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chromedp/cdproto/target"
 )
 
 func TestStatusRules(t *testing.T) {
@@ -34,6 +36,19 @@ func TestStatusRules(t *testing.T) {
 		{"第三方骑士正在店内取货", "picking_up", 2},
 		{"骑士已取餐", "picked_up", 3},
 		{"第三方骑士正在送货", "delivering", 4},
+		{"骑士正赶往商家", "rider_assigned", 2}, // seen on a real order
+		{"骑士已到达商家", "rider_assigned", 2},
+		{"骑士正取餐", "picking_up", 2},
+		{"骑士已取到餐", "picked_up", 3},
+		{"骑士正送货", "delivering", 4},
+		{"骑士正在为你送餐", "delivering", 4},
+		{"骑士正赶往你的位置", "delivering", 4},
+		{"骑手已到达", "arriving", 4},
+		{"已为您在20分钟内送达", "delivered", 5}, // seen on a real order
+		{"已为你准时送达", "delivered", 5},
+		{"已为您提前5分钟送达", "delivered", 5},
+		{"已于12:30送达", "delivered", 5},
+		{"订单已准时送达，服务保障已结束", "delivered", 5},
 	}
 	for _, tc := range cases {
 		rule, ok := classifyStatus(tc.text)
@@ -280,6 +295,74 @@ func TestFooterDoesNotEndTheOrder(t *testing.T) {
 	}
 }
 
+// The pages of a real order, with made-up personal details.
+func TestRealOrderFromKitchenToDoor(t *testing.T) {
+	const (
+		during = "\n预计\n02:40-02:55\n服务\n超1分钟赔-若超时，即02:56后送达赔2元可叠加红包\n改订单信息\n联系商家\n联系骑士\n催单\n取消订单\n开发票"
+		after  = "\n申请售后\n再买一单\n去评价\n联系商家\n联系骑士\n打赏骑士\n开发票\n超1分钟赔\n查看详情\n订单已准时送达，服务保障已结束\n如发现食品变质、存在异物或引发就医，均可申请理赔"
+		footer = "\n示例面馆\n共3件\n实付\n¥\n31.3\n送达时间\n尽快送达\n订单号\n8000000000000001234"
+	)
+	var watch orderWatch
+	for _, step := range []struct {
+		bubble, heading, rest string
+		key, event            string
+	}{
+		{"", "商家正在备餐", during, "preparing", ""},
+		{"距商家\n190m\n", "骑士正赶往商家", during, "rider_assigned", ""},
+		{"", "骑士正在店内取货", during, "picking_up", ""},
+		{"距你 3.2km\n", "骑士正在为你送货", during, "delivering", ""},
+		{"距你 333m\n", "骑士正在为你送货", during, "delivering", eventNear},
+		{"距你 208m\n", "骑士正在为你送货", during, "delivering", ""},
+		{"", "已为您在20分钟内送达", after, "delivered", "delivered"},
+	} {
+		order := ParseOrderProgress(step.bubble+step.heading+step.rest+footer, step.heading)
+		if order == nil || order.StatusKey != step.key || order.RawStatus != step.heading || order.OrderRef != "尾号 1234" {
+			t.Fatalf("%s: %+v, want %s", step.heading, order, step.key)
+		}
+		if event := watch.step(&Tracker{Order: order}, 500); event != step.event {
+			t.Errorf("%s: event %q, want %q", step.heading, event, step.event)
+		}
+	}
+
+	// The same end in words that are not known, and one that is not the end.
+	const heading = "美味已抵达战场"
+	if order := ParseOrderProgress(heading+after+footer, heading); order == nil || order.StatusKey != "delivered" || order.RawStatus != heading {
+		t.Errorf("unknown heading after delivery: %+v", order)
+	}
+	for _, rest := range []string{during, during + "\n去评价", "\n再买一单"} {
+		if order := ParseOrderProgress(heading+rest+footer, heading); order != nil && order.finished() {
+			t.Errorf("order ended by an unknown heading with %q", rest)
+		}
+	}
+	for _, promise := range []string{"已为您加速，预计20分钟内送达", "骑手已出发，20分钟内送达", "超过02:48送达起赔", "已为您优先配送"} {
+		if rule, ok := classifyStatus(promise); ok && rule.over() {
+			t.Errorf("%q taken for %s", promise, rule.key)
+		}
+	}
+}
+
+// On a real order the map said "距商家" until pickup and "距你" afterwards.
+func TestDistanceExplainsUnknownHeading(t *testing.T) {
+	for _, tc := range []struct{ text, heading, key string }{
+		{"距你 450m\n骑手乘坐飞船", "骑手乘坐飞船", "delivering"},
+		{"距你 450m\n骑手乘坐飞船\n商家已接单", "骑手乘坐飞船", "delivering"},
+		{"距商家 190m\n骑手乘坐飞船", "骑手乘坐飞船", ""},
+		{"距你 450m\n骑手已接单", "骑手已接单", "rider_assigned"},
+		{"距你 450m\n示例店", "", ""},
+	} {
+		key := ""
+		if order := ParseOrderProgress(tc.text, tc.heading); order != nil {
+			key = order.StatusKey
+			if key == "delivering" && (order.DistanceM != 450 || order.RawStatus != tc.heading) {
+				t.Errorf("%q: %+v", tc.text, order)
+			}
+		}
+		if key != tc.key {
+			t.Errorf("%q under %q: %q, want %q", tc.text, tc.heading, key, tc.key)
+		}
+	}
+}
+
 func TestRiderDistanceBeatsMerchantDistance(t *testing.T) {
 	cases := []struct {
 		lines  []string
@@ -339,6 +422,8 @@ func TestInteractiveOriginAllowlist(t *testing.T) {
 		"https://mclient.alipay.com/cashier/pay.htm": "human_confirmation_required",
 		"https://cashier.ele.me/pay":                 "human_confirmation_required",
 		"https://phishing.ele.me/checkout":           "human_confirmation_required",
+		"https://r.ele.me/payment":                   "human_confirmation_required",
+		"https://tb.ele.me/app/shop/order-detail":    "human_confirmation_required", // read, not clicked
 		"https://example.com/phishing":               "human_confirmation_required",
 		"http://h5.ele.me/minisite/pages/index":      "human_confirmation_required",
 	}
@@ -364,6 +449,42 @@ func TestManagedPageURLAllowlist(t *testing.T) {
 	for raw, want := range cases {
 		if got := b.managedPageURL(raw); got != want {
 			t.Errorf("managedPageURL(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestChoosePage(t *testing.T) {
+	b := &BrowserManager{homeURL: elemeURL}
+	const (
+		h5    = "https://h5.ele.me/minisite/pages/index/index"
+		pay   = "https://r.ele.me/payment"
+		shop  = "https://tb.ele.me/app/eleme-newretail-c-h5/order-detail"
+		bank  = "https://maliprod.alipay.com/h5pay/cashierPreConfirm/index.html"
+		wx    = "https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb"
+		empty = "about:blank"
+	)
+	for _, tc := range []struct {
+		tabs            []string
+		official, blank string
+		paying          bool
+	}{
+		{[]string{empty, shop, h5}, h5, "", false},
+		{[]string{shop}, shop, "", false},
+		{[]string{empty, pay}, "", empty, true},
+		{[]string{pay, shop}, shop, "", false},
+		{[]string{bank}, "", "", true},
+		{[]string{empty, wx}, "", empty, true},
+		{[]string{bank, h5}, h5, "", false},
+		{[]string{empty}, "", empty, false},
+		{[]string{"https://phishing.ele.me/payment", "http://tb.ele.me/", "https://example.com/"}, "", "", false},
+	} {
+		targets := []*target.Info{{Type: "iframe", TargetID: "frame", URL: h5}}
+		for _, raw := range tc.tabs {
+			targets = append(targets, &target.Info{Type: "page", TargetID: target.ID(raw), URL: raw})
+		}
+		official, blank, paying := b.choosePage(targets)
+		if string(official) != tc.official || string(blank) != tc.blank || paying != tc.paying {
+			t.Errorf("%v: %q, %q, paying=%v", tc.tabs, official, blank, paying)
 		}
 	}
 }

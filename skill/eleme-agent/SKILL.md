@@ -18,6 +18,7 @@ description: Use when the user asks in Chinese or English to order takeout on El
 | 目的 | 工具 | 关键点 |
 | --- | --- | --- |
 | 打开首页 / 订单 | `eleme_open` / `eleme_open_orders` | 返回当前追踪视图；自动拉起单实例桌面看板（`eleme_open_orders` 同时自动开启看板追踪） |
+| 请用户付款 | `eleme_hand_over_payment` | 结算页准备好后调用：把独立浏览器窗口浮到用户眼前，灵动岛出现「去付款」，并开启追踪。它不点击、不提交、不付款 |
 | 呼出看板 / 灵动岛 | `eleme_open_dashboard` | 打开或置前本地面板；传 `mode:"island"` 切为常驻置顶灵动岛，`mode:"dashboard"` 切完整看板，`auto_track:true` 同时开启实时追踪 |
 | 设置骑手距离提醒 | `eleme_set_alert_distance` | 例如传 `within_meters:500` 设置为 500 米内（含 500 米），保存到本机并同步桌面看板 |
 | 看页面与 refs | `eleme_observe_page` | 每次交互前先观察；refs 只对当前页面有效 |
@@ -60,6 +61,7 @@ description: Use when the user asks in Chinese or English to order takeout on El
 4. 进入用户选定的餐厅后，读菜单、规格、加料、价格、起送价、配送费、优惠和已选数量。遇到多个同名菜/规格不确定时问用户，不要随机点。
 5. 选规格、加购用 `eleme_click_element`。每次关键点击后重新 `eleme_observe_page`，核对购物车数量和所选规格；发现加错/数量不对，停下来向用户说明并按用户意愿处理。
 6. 用户明确要求“带到结算页”时，可点「去结算 / 去购物车」等普通入口，复述页面显示的商家、每项规格数量、打包费、配送费、优惠、预计送达时间和实付。若页面要求新增地址、绑卡、实名、开通免密支付等，交给用户操作。
+   复述完后调用 `eleme_hand_over_payment`，请用户在弹到最前面的窗口里核对并付款。之后**不要再碰浏览器**，等用户说付完。若用户说是在手机上付的，而浏览器还停在付款页，用 `eleme_open_orders` 并传 `user_paid:true` 看订单。
 
 ### 硬性红线
 
@@ -106,6 +108,9 @@ description: Use when the user asks in Chinese or English to order takeout on El
 | code | 处理 |
 | --- | --- |
 | `login_required` | 请用户到独立可见浏览器手动登录后重试；不自动化登录 |
+| `payment_open` | 用户正在付款页；停止操作，等用户说已付款或已返回后再继续，不要重复调用。用户明确说已在手机等别处付过，才可用 `eleme_open_orders` 传 `user_paid:true` |
+| `nothing_to_pay` | 浏览器不在结算页或付款页；先把订单带到结算页，再请用户付款 |
+| `window_not_found` | 没能把浏览器窗口带到前面；请用户从任务栏切换过去 |
 | `stale_ref` / `not_visible` | 重新 `eleme_observe_page`（必要时滚动）再选新 ref；不重复旧点击 |
 | `disabled` / `not_editable` | 控件当前不可用或不是输入框；重新观察页面状态 |
 | `sensitive_input_blocked` / `human_confirmation_required` | 停止，让用户亲自完成；绝不绕过 |

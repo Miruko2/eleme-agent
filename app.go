@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,10 +41,15 @@ type App struct {
 
 	startFromMCP   bool
 	startAutoTrack bool
+	startPayment   bool
 
-	windowMu         sync.Mutex
-	windowMode       string
-	islandPositioned bool
+	windowMu   sync.Mutex
+	windowMode string
+	island     islandState
+	grabbed    atomic.Bool
+
+	payMu sync.Mutex
+	pay   payWatch
 
 	monitorMu     sync.Mutex
 	monitorCancel context.CancelFunc
@@ -83,6 +88,9 @@ func NewApp() *App {
 	a.notify = a.systemNotification
 	if prefs, err := a.browser.prefs.Load(); err == nil {
 		a.alertM = prefs.AlertM
+		if prefs.IslandDock == edgeLeft || prefs.IslandDock == edgeRight {
+			a.island.dock = prefs.IslandDock
+		}
 		if prefs.WindowMode != "" {
 			a.windowMode = normalizeSavedWindowMode(prefs.WindowMode)
 		}
@@ -97,10 +105,16 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) domReady(ctx context.Context) {
 	a.ctx = ctx
 	mode := a.GetWindowMode()
-	if mode == windowModeIsland {
+	if isIslandMode(mode) {
 		a.applyWindowMode(windowModeIsland, false)
+		go a.holdIsland()
+	} else {
+		a.emitWindowMode(mode)
 	}
-	runtime.EventsEmit(a.ctx, "eleme-window-mode", mode)
+	if a.startPayment {
+		a.askPayment()
+		return
+	}
 	if a.startAutoTrack {
 		a.ensureMonitoring()
 		return
@@ -121,6 +135,10 @@ func (a *App) onSecondInstanceLaunch(data options.SecondInstanceData) {
 	if !fromMCP || focus {
 		a.bringToFront()
 	}
+	if slices.Contains(data.Args, dashboardFlagPayment) {
+		a.askPayment()
+		return
+	}
 	if autoTrack {
 		a.ensureMonitoring()
 		return
@@ -131,9 +149,7 @@ func (a *App) onSecondInstanceLaunch(data options.SecondInstanceData) {
 }
 
 func (a *App) isIslandMode() bool {
-	a.windowMu.Lock()
-	defer a.windowMu.Unlock()
-	return a.windowMode == windowModeIsland || a.windowMode == windowModeIslandExpanded
+	return isIslandMode(a.GetWindowMode())
 }
 
 func (a *App) bringToFront() {
@@ -143,14 +159,15 @@ func (a *App) bringToFront() {
 	runtime.WindowUnminimise(a.ctx)
 	runtime.WindowShow(a.ctx)
 	runtime.Show(a.ctx)
+	a.revealIsland()
 	runtime.WindowSetAlwaysOnTop(a.ctx, true)
 	if !a.isIslandMode() {
 		runtime.WindowSetAlwaysOnTop(a.ctx, false)
 	}
 }
 
-// GetWindowMode returns the current UI form factor: "dashboard", "island", or
-// "island-expanded".
+// GetWindowMode returns the current form of the window: "dashboard", "island",
+// "island-expanded", "island-side-left" or "island-tucked-top" and the like.
 func (a *App) GetWindowMode() string {
 	a.windowMu.Lock()
 	defer a.windowMu.Unlock()
@@ -161,62 +178,210 @@ func (a *App) GetWindowMode() string {
 }
 
 // SetWindowMode switches between the full desktop dashboard and the always-on-top
-// floating Dynamic Island capsule (compact or expanded).
+// floating island, and returns the exact form: the island keeps the edge of the
+// screen it was docked to.
 func (a *App) SetWindowMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case windowModeIsland:
-		mode = windowModeIsland
-	case windowModeIslandExpanded:
-		mode = windowModeIslandExpanded
-	default:
-		mode = windowModeDashboard
-	}
-	a.applyWindowMode(mode, true)
-	return mode
+	return a.applyWindowMode(mode, true)
 }
 
-func (a *App) applyWindowMode(mode string, persist bool) {
+func (a *App) applyWindowMode(mode string, persist bool) string {
+	var work box
+	scale, movable := 1.0, false
+	if a.ctx != nil {
+		if runtime.WindowIsMaximised(a.ctx) {
+			runtime.WindowUnmaximise(a.ctx)
+		}
+		_, work, scale, movable = ownFrame()
+	}
 	a.windowMu.Lock()
 	prev := a.windowMode
+	mode = a.island.resolve(mode)
+	if isTucked(mode) && a.ctx != nil && !movable {
+		a.windowMu.Unlock()
+		runtime.WindowMinimise(a.ctx)
+		return prev
+	}
 	a.windowMode = mode
-	alreadyPositioned := a.islandPositioned
+	isNew := a.island.home == (box{})
+	var to box
+	if isIslandMode(mode) && movable {
+		if isNew || !isIslandMode(prev) && !work.holds(a.island.home) {
+			a.island.start(work, scale)
+		}
+		to = a.island.place(mode, work, scale)
+	} else if isIslandMode(mode) {
+		a.island.home = box{W: 1} // from now on it stays where the user puts it
+	}
 	a.windowMu.Unlock()
 
 	if persist && a.browser != nil && a.browser.prefs != nil {
 		_ = a.browser.prefs.SaveWindowMode(mode)
 	}
 	if a.ctx == nil {
-		return
+		return mode
 	}
-
-	switch mode {
-	case windowModeIsland, windowModeIslandExpanded:
-		height := islandCompactHeight
-		if mode == windowModeIslandExpanded {
-			height = islandExpandedHeight
+	runtime.WindowSetMaxSize(a.ctx, 0, 0)
+	ordinaryWindow(!isIslandMode(mode))
+	switch {
+	case isIslandMode(mode):
+		if runtime.WindowIsMinimised(a.ctx) {
+			runtime.WindowUnminimise(a.ctx)
 		}
-		if runtime.WindowIsMaximised(a.ctx) {
-			runtime.WindowUnmaximise(a.ctx)
+		runtime.WindowSetMinSize(a.ctx, 1, 1) // 0 would mean the system's own minimum
+		if movable {
+			floatOwnWindow(to)
+		} else {
+			height := islandCompactHeight
+			if mode == windowModeIslandExpanded {
+				height = islandExpandedHeight
+			}
+			runtime.WindowSetSize(a.ctx, islandWidth, height)
+			if !isIslandMode(prev) || isNew {
+				a.positionIslandTopCenter()
+			}
+			runtime.WindowSetAlwaysOnTop(a.ctx, true)
 		}
-		runtime.WindowSetMinSize(a.ctx, 0, 0)
-		runtime.WindowSetMaxSize(a.ctx, 0, 0)
-		runtime.WindowSetSize(a.ctx, islandWidth, height)
-		wasIsland := prev == windowModeIsland || prev == windowModeIslandExpanded
-		if !wasIsland || !alreadyPositioned {
-			a.positionIslandTopCenter()
-			a.windowMu.Lock()
-			a.islandPositioned = true
-			a.windowMu.Unlock()
-		}
-		runtime.WindowSetAlwaysOnTop(a.ctx, true)
 	default:
 		runtime.WindowSetAlwaysOnTop(a.ctx, false)
 		runtime.WindowSetMinSize(a.ctx, dashboardMinWidth, dashboardMinHeight)
-		runtime.WindowSetMaxSize(a.ctx, 0, 0)
 		runtime.WindowSetSize(a.ctx, dashboardWidth, dashboardHeight)
 		runtime.WindowCenter(a.ctx)
 	}
-	runtime.EventsEmit(a.ctx, "eleme-window-mode", mode)
+	a.emitWindowMode(mode)
+	return mode
+}
+
+// holdIsland keeps the island in its place after the start. Desktop tools such as
+// docks can put a new window back where it first appeared, several times during
+// its first second, so this goes on until the window has been left alone.
+func (a *App) holdIsland() {
+	const step = 30 * time.Millisecond
+	quiet := time.Duration(0)
+	for deadline := time.Now().Add(5 * time.Second); quiet < 750*time.Millisecond && time.Now().Before(deadline); quiet += step {
+		time.Sleep(step)
+		if a.ctx.Err() != nil || mouseHeld() {
+			return
+		}
+		win, _, _, ok := ownFrame()
+		a.windowMu.Lock()
+		to, island := a.island.placed, isIslandMode(a.windowMode)
+		a.windowMu.Unlock()
+		if !ok || !island {
+			return
+		}
+		if win != to {
+			floatOwnWindow(to)
+			quiet = 0
+		}
+	}
+}
+
+// emitWindowMode also tells the edge, which the name of the expanded form lacks.
+func (a *App) emitWindowMode(mode string) {
+	a.windowMu.Lock()
+	dock := a.island.dock
+	a.windowMu.Unlock()
+	runtime.EventsEmit(a.ctx, "eleme-window-mode", mode, dock)
+}
+
+// SetIslandVertical stands the island up at the nearer edge of the screen, or
+// lays it down again at the top.
+func (a *App) SetIslandVertical(vertical bool) string {
+	win, work, scale, ok := ownFrame()
+	if !ok {
+		return a.GetWindowMode()
+	}
+	dock := ""
+	if vertical {
+		dock = edgeRight
+		if win.X+win.W/2 < work.X+work.W/2 {
+			dock = edgeLeft
+		}
+	}
+	a.windowMu.Lock()
+	a.island.dock = dock
+	a.island.start(work, scale)
+	a.windowMu.Unlock()
+	_ = a.browser.prefs.SaveIslandDock(dock)
+	return a.applyWindowMode(windowModeIsland, true)
+}
+
+// IslandGrabbed is called when the user presses the mouse on the island. The
+// system moves the window itself, so what matters is where it is afterwards.
+func (a *App) IslandGrabbed() {
+	if a.ctx == nil || !a.grabbed.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer a.grabbed.Store(false)
+		for deadline := time.Now().Add(time.Minute); mouseHeld() && time.Now().Before(deadline); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(60 * time.Millisecond) // the system finishes its move first
+		if a.ctx.Err() == nil {
+			a.dropIsland()
+		}
+	}()
+}
+
+func (a *App) dropIsland() {
+	win, work, scale, ok := ownFrame()
+	if !ok {
+		return
+	}
+	a.windowMu.Lock()
+	mode, moved := a.island.drop(a.windowMode, win, work, scale)
+	dock := a.island.dock
+	a.windowMu.Unlock()
+	if !moved || !isIslandMode(mode) {
+		return
+	}
+	_ = a.browser.prefs.SaveIslandDock(dock)
+	form := windowModeIsland
+	switch {
+	case isTucked(mode):
+		form = windowModeIslandTucked
+	case mode == windowModeIslandExpanded:
+		form = mode
+	}
+	a.applyWindowMode(form, false)
+}
+
+// revealIsland brings the island back when there is something to see.
+func (a *App) revealIsland() {
+	if a.ctx == nil {
+		return
+	}
+	if mode := a.GetWindowMode(); isTucked(mode) || isIslandMode(mode) && runtime.WindowIsMinimised(a.ctx) {
+		a.applyWindowMode(windowModeIsland, false)
+	}
+}
+
+// askPayment makes it clear to the user that it is their turn to pay.
+func (a *App) askPayment() {
+	a.payMu.Lock()
+	a.pay.asked = true
+	a.payMu.Unlock()
+	a.revealIsland()
+	a.ensureMonitoring()
+	go a.syncTrackerOnce()
+}
+
+// notePayment marks a reading that waits for the payment, and tells the frontend
+// when it is done.
+func (a *App) notePayment(tracker *Tracker) {
+	a.payMu.Lock()
+	ready, done := a.pay.step(tracker)
+	a.payMu.Unlock()
+	tracker.PayReady = ready
+	if done && a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "eleme-paid")
+	}
+}
+
+// ShowBrowser brings the browser window to the user, exactly as it is.
+func (a *App) ShowBrowser() error {
+	return a.browser.ShowWindow(true)
 }
 
 func (a *App) positionIslandTopCenter() {
@@ -297,6 +462,7 @@ func (a *App) syncTrackerOnce() {
 	ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
 	defer cancel()
 	if tracker, err := a.browser.TrackerExisting(ctx); err == nil && a.ctx.Err() == nil {
+		a.notePayment(tracker)
 		runtime.EventsEmit(a.ctx, "eleme-tracker", tracker)
 	}
 }
@@ -327,7 +493,7 @@ func (a *App) OpenEleme() (*Tracker, error) {
 }
 
 func (a *App) OpenOrders() (*Tracker, error) {
-	if err := a.browser.OpenOrders(a.ctx); err != nil {
+	if err := a.browser.OpenOrdersAfterPaying(a.ctx); err != nil {
 		return nil, err
 	}
 	a.reopenOrder.Store(true)
@@ -399,6 +565,7 @@ func (a *App) alert(tracker *Tracker) {
 	default:
 		return
 	}
+	a.revealIsland()
 	if err := a.notify(news.title, news.body); err != nil {
 		a.pending = &news
 		tracker.AlertProblem = alertProblem
@@ -473,6 +640,7 @@ func (a *App) StartMonitoring(intervalSeconds int) string {
 			launch = false
 			if ctx.Err() == nil {
 				a.alert(tracker)
+				a.notePayment(tracker)
 				runtime.EventsEmit(a.ctx, "eleme-tracker", tracker)
 			}
 			select {
@@ -512,6 +680,9 @@ func (a *App) pollTracker(ctx context.Context, launch bool, focus *orderFocus) *
 	var actionErr *ActionError
 	if errors.As(err, &actionErr) {
 		failed.Notice = actionErr.Message
+		if actionErr.Code == "payment_open" { // nothing is wrong with the connection
+			failed.PageKind, failed.PageLabel, failed.Error = "payment", "支付页", ""
+		}
 	}
 	return failed
 }

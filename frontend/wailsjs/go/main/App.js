@@ -34,6 +34,10 @@ export function GetWindowMode() {
   return window['go']['main']['App']['GetWindowMode']();
 }
 
+export function IslandGrabbed() {
+  return window['go']['main']['App']['IslandGrabbed']();
+}
+
 export function MinimizeWindow() {
   return window['go']['main']['App']['MinimizeWindow']();
 }
@@ -50,8 +54,16 @@ export function SetAlertDistance(arg1) {
   return window['go']['main']['App']['SetAlertDistance'](arg1);
 }
 
+export function SetIslandVertical(arg1) {
+  return window['go']['main']['App']['SetIslandVertical'](arg1);
+}
+
 export function SetWindowMode(arg1) {
   return window['go']['main']['App']['SetWindowMode'](arg1);
+}
+
+export function ShowBrowser() {
+  return window['go']['main']['App']['ShowBrowser']();
 }
 
 export function StartMonitoring(arg1) {

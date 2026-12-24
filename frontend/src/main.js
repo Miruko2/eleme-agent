@@ -6,11 +6,14 @@ import {
   GetSavedAddress,
   GetTracker,
   GetWindowMode,
+  IslandGrabbed,
   MinimizeWindow,
   OpenEleme,
   OpenOrders,
   SetAlertDistance,
+  SetIslandVertical,
   SetWindowMode,
+  ShowBrowser,
   StartMonitoring,
   StopMonitoring,
 } from '../wailsjs/go/main/App';
@@ -34,7 +37,7 @@ const ISLAND_COLLAPSE_MS = 360;
 
 const urlParams = new URLSearchParams(window.location.search);
 const previewMode = urlParams.get('mode');
-const initialWindowMode = !native && (previewMode === 'island' || previewMode === 'island-expanded')
+const initialWindowMode = !native && previewMode?.startsWith('island')
   ? previewMode
   : 'dashboard';
 
@@ -58,6 +61,10 @@ const ICONS = {
   expand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5H19.5V9.5M19.5 4.5L13.5 10.5M9.5 19.5H4.5V14.5M4.5 19.5L10.5 13.5"/></svg>',
   minimize: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 6.5h11a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V7.5"/><path d="M3.5 7.5a2 2 0 0 1 2-2.5H15"/><path d="M20.5 10.5h-5a2.25 2.25 0 0 0 0 4.5h5z"/></svg>',
+  stand: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="4"/><path d="M12 7.5v.01M12 12v4.5"/></svg>',
+  lie: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="8" width="17" height="8" rx="4"/><path d="M7.5 12h.01M12 12h4.5"/></svg>',
+  tuck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M12 19V9.5M7.8 13.2L12 9l4.2 4.2"/></svg>',
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15.5H6l1.4-2.2V10a4.6 4.6 0 1 1 9.2 0v3.3z"/><path d="M10.2 18.2a2 2 0 0 0 3.6 0"/></svg>',
 };
 
@@ -95,7 +102,9 @@ const DEMO_ORDERS = [
   demoOrder(4, 'delivering', '配送中', '骑手正在送货', {...DEMO_RIDER, eta: '预计 18:42 送达', distance: '距您 380m', distance_m: 380}),
   demoOrder(5, 'delivered', '已送达', '订单已送达', {rider: '陈师傅'}),
 ];
-// Browser preview only: ?step=0…6 shows one moment, ?demo=play runs them all.
+// Browser preview only: ?step=0…6 shows one moment, ?demo=play runs them all,
+// ?demo=unread shows an order whose status could not be read, and ?demo=pay the
+// moment to pay.
 const demoStep = Math.min(DEMO_ORDERS.length - 1, Math.max(0, Number(urlParams.get('step') ?? 2) || 0));
 
 const demoAddress = {
@@ -138,21 +147,29 @@ const demoApi = {
     return state.windowMode;
   },
   async SetWindowMode(mode) {
-    return mode;
+    if (mode === 'island' && state.dock) return `island-side-${state.dock}`;
+    return mode === 'island-tucked' ? `island-tucked-${state.dock || 'top'}` : mode;
   },
+  async SetIslandVertical(vertical) {
+    state.dock = vertical ? 'right' : '';
+    return vertical ? 'island-side-right' : 'island';
+  },
+  async IslandGrabbed() {},
+  async ShowBrowser() {},
   async MinimizeWindow() {},
   async CloseWindow() {},
   async SetAlertDistance() {},
 };
 
 const api = native
-  ? {CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetWindowMode, MinimizeWindow, OpenEleme, OpenOrders, SetAlertDistance, SetWindowMode, StartMonitoring, StopMonitoring}
+  ? {CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetWindowMode, IslandGrabbed, MinimizeWindow, OpenEleme, OpenOrders, SetAlertDistance, SetIslandVertical, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
   : demoApi;
 
 const state = {
   tracker: null,
   demoTracker: null,
   windowMode: native ? '' : initialWindowMode, // '' until the backend says which form the window has
+  dock: '', // edge of the screen that the island stands at, '' while it lies across
   monitoring: native ? false : true,
   everMonitored: native ? false : true,
   interval: 5,
@@ -176,6 +193,10 @@ state.demoTracker = {
   updated_at: demoNow(),
   fingerprint: 'demo-rider-assigned',
 };
+const demoUnread = urlParams.get('demo') === 'unread';
+if (demoUnread) Object.assign(state.demoTracker, {order: null, notice: '官方页面显示的状态是“示例状态”，程序还不认识这个状态。请以官方页面为准。'});
+const demoPay = urlParams.get('demo') === 'pay';
+if (demoPay) Object.assign(state.demoTracker, {order: null, pay_ready: true, page_kind: 'checkout', page_label: '结算页'});
 if (!native) state.tracker = state.demoTracker;
 
 const app = document.querySelector('#app');
@@ -240,7 +261,7 @@ app.innerHTML = `
             <p>接上 MCP，然后像这样跟它说：</p>
             <div class="agent-prompt"><span id="agentPrompt">${AGENT_PROMPTS[0]}</span></div>
             <div class="mcp-box">
-              <div class="mcp-box-head"><span>MCP 启动命令</span><span>20 个工具</span></div>
+              <div class="mcp-box-head"><span>MCP 启动命令</span><span>21 个工具</span></div>
               <div class="mcp-command-row">
                 <code id="mcpCommand">eleme-agent.exe --mcp</code>
                 <button class="copy-btn" id="copyBtn" type="button" aria-label="复制 MCP 启动命令"><span class="copy-icon">${ICONS.copy}${ICONS.check}</span><span id="copyLabel">复制</span></button>
@@ -310,7 +331,7 @@ app.innerHTML = `
           <svg class="island-ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18"/><circle class="island-ring-value" cx="20" cy="20" r="18" pathLength="1"/></svg>
           <span class="island-pod-icon" id="islandPodIcon">${ICONS.bowl}</span>
         </div>
-        <div class="island-copy" id="islandDragCopy" title="拖动移动位置 · 双击切回完整看板">
+        <div class="island-copy" id="islandDragCopy" title="拖动可移动；拖到屏幕左右边变竖排，拖出上边收起；双击回到完整看板">
           <div class="island-copy-compact">
             <strong id="islandTitle">等待你的下一餐</strong>
             <span class="island-meta" id="islandMeta">单击展开</span>
@@ -326,6 +347,9 @@ app.innerHTML = `
         </div>
         <div class="island-head-right">
           <span class="island-metric" id="islandMetric">待命中</span>
+          <button class="island-pay" type="button" data-pay title="把付款窗口带到最前面">去付款</button>
+          <button class="island-icon-btn island-more" id="islandStandBtn" type="button">${ICONS.stand}</button>
+          <button class="island-icon-btn island-more" id="islandTuckBtn" type="button" aria-label="先收起来" title="先收起来，点屏幕边上的小条叫回来">${ICONS.tuck}</button>
           <button class="island-icon-btn island-toggle" id="islandExpandBtn" type="button" aria-label="展开灵动岛" title="展开快捷卡片">${ICONS.chevronDown}</button>
           <button class="island-icon-btn island-full" id="islandFullBtn" type="button" aria-label="回到完整看板" title="回到完整看板">${ICONS.expand}</button>
           <button class="island-icon-btn island-icon-close" id="islandCloseBtn" type="button" aria-label="关闭" title="关闭">${ICONS.close}</button>
@@ -344,11 +368,12 @@ app.innerHTML = `
         <div class="island-footer">
           <button class="island-chip-btn" id="islandTrackBtn" type="button"><i class="island-chip-dot"></i><span id="islandTrackLabel">开启追踪</span></button>
           <button class="island-chip-btn" id="islandAlertBtn" type="button">${ICONS.bell}<span id="islandAlertLabel">仅送达</span></button>
-          <button class="island-chip-btn" id="islandOrdersBtn" type="button">${ICONS.receipt}<span>订单</span></button>
+          <button class="island-chip-btn" id="islandOrdersBtn" type="button">${ICONS.receipt}<span id="islandOrdersLabel">订单</span></button>
           <button class="island-chip-btn island-chip-accent" id="islandExpandFullBtn" type="button">${ICONS.expand}<span>完整看板</span></button>
         </div>
       </div>
     </div>
+    <button class="island-handle" id="islandHandle" type="button" aria-label="叫回灵动岛" title="点一下叫回灵动岛"><i></i></button>
   </div>
 `;
 
@@ -417,7 +442,10 @@ function currentMode(tracker) {
   if (!tracker) return 'idle';
   if (tracker.error || tracker.page_kind === 'error') return 'error';
   if (tracker.page_kind === 'login') return 'login';
+  if (tracker.pay_ready) return 'pay';
   if (tracker.order) return 'order';
+  // There is an order, but its status could not be read.
+  if (tracker.page_kind === 'order_detail' || (tracker.page_kind === 'orders' && tracker.logged_in)) return 'unread';
   return 'idle';
 }
 
@@ -427,6 +455,8 @@ function isNearby(order) {
 }
 
 function metricETA(order, mode) {
+  if (mode === 'unread') return {label: '预计送达', value: '读不到', caption: '请看官方订单页', tone: 'gray', icon: 'clock'};
+  if (mode === 'pay') return {label: '预计送达', value: '待支付', caption: '支付完成后开始计算', tone: 'orange', icon: 'clock'};
   if (mode !== 'order' || !order) return {label: '预计送达', value: '待下单', caption: '下单后显示预计时间', tone: 'orange', icon: 'clock'};
   if (order.stage >= 5 || order.status_key === 'delivered') return {label: '配送结果', value: '已送达', caption: '这一单已顺利抵达', tone: 'green', icon: 'check'};
   if (order.stage < 0) return {label: '订单状态', value: order.status_label || '已结束', caption: '以官方页面为准', tone: 'gray', icon: 'receipt'};
@@ -441,6 +471,7 @@ function metricETA(order, mode) {
 }
 
 function metricRider(order, mode) {
+  if (mode === 'unread') return {label: '配送骑手', value: '读不到', caption: '请看官方订单页', tone: 'ink', icon: 'rider', avatar: ''};
   if (mode !== 'order' || !order) return {label: '配送骑手', value: '待接单', caption: '接单后会显示在这里', tone: 'ink', icon: 'rider', avatar: ''};
   if (order.rider) return {label: '配送骑手', value: order.rider, caption: '来自官方订单页', tone: 'ink', icon: 'rider', avatar: Array.from(order.rider)[0] || '骑'};
   if (order.stage >= 5) return {label: '配送骑手', value: '已完成配送', caption: '页面未展示骑手姓名', tone: 'ink', icon: 'rider', avatar: ''};
@@ -514,9 +545,11 @@ function renderUpdates(tracker, mode) {
   $('updatesEmpty').hidden = items.length > 0;
   $('updatesEmpty').textContent = mode === 'login'
     ? '登录后打开“订单”，这里会记录页面返回的每一条送餐动态。'
-    : mode === 'error'
-      ? '还没有连上独立浏览器。点击右侧“打开饿了么”即可重新连接。'
-      : '下单后，商家接单、骑手取餐、配送和送达的动态会出现在这里。';
+    : mode === 'unread'
+      ? '暂时读不到这笔订单的状态，读到后动态会继续出现在这里。'
+      : mode === 'error'
+        ? '还没有连上独立浏览器。点击右侧“打开饿了么”即可重新连接。'
+        : '下单后，商家接单、骑手取餐、配送和送达的动态会出现在这里。';
 }
 
 // renderTimeline keeps existing rows, so only new entries slide in.
@@ -567,6 +600,11 @@ function renderTracker() {
     else if (order.stage === 3) subtitle = '骑手已取到餐品，马上就要出发配送。';
     else subtitle = '餐品正在路上。页面有新的配送进展时会自动刷新。';
     if (tracker.alert_problem) subtitle = tracker.alert_problem;
+  } else if (mode === 'pay') {
+    title = '请核对订单并付款';
+    subtitle = '在独立浏览器里核对地址、餐品和金额，再由你亲自付款。付款后这里会自动缩成灵动岛。';
+    badge = '等你付款';
+    badgeTone = 'amber';
   } else if (mode === 'login') {
     title = '请先在浏览器中登录';
     subtitle = tracker.notice || '在弹出的独立浏览器窗口里手动完成登录，然后点击“打开订单”。';
@@ -577,6 +615,11 @@ function renderTracker() {
     subtitle = tracker.notice || '点击右侧“打开饿了么”重新启动独立浏览器窗口。';
     badge = '未连接';
     badgeTone = 'red';
+  } else if (mode === 'unread') {
+    title = '暂时读不到订单状态';
+    subtitle = tracker.notice || '请以独立浏览器里的官方订单页为准，程序会继续尝试读取。';
+    badge = '待确认';
+    badgeTone = 'amber';
   } else if (tracker) {
     title = tracker.page_kind === 'home' ? '饿了么已打开' : tracker.page_kind === 'other' ? '正在浏览官方页面' : `${tracker.page_label || '页面'}已连接`;
     subtitle = tracker.notice || '当前不在订单页。点开订单后，这里会显示送餐进度。';
@@ -616,6 +659,11 @@ function renderControls(tracker, mode) {
   document.querySelectorAll('[data-interval]').forEach((chip) => markChip(chip, Number(chip.dataset.interval) === state.interval));
   document.querySelectorAll('[data-alert]').forEach((chip) => markChip(chip, Number(chip.dataset.alert) === state.alertDistance));
   document.querySelectorAll('.segment').forEach(placeThumb);
+  // While a payment is waiting, nothing here should lead away from it by accident.
+  const paying = mode === 'pay';
+  setHTML($('openHomeBtn'), paying ? `${ICONS.wallet}<span>去付款</span>` : `${ICONS.external}<span>打开饿了么</span>`);
+  setHTML($('openOrdersBtn'), `${ICONS.receipt}<span>${paying ? '已付款，看订单' : '打开订单'}</span>`);
+  $('openHomeBtn').classList.toggle('is-calling', paying);
   const btn = $('monitorBtn');
   setHTML(btn, state.monitoring ? `${ICONS.pause}<span>暂停实时追踪</span>` : `${ICONS.play}<span>开启实时追踪</span>`);
   btn.classList.toggle('is-paused', state.monitoring);
@@ -674,7 +722,8 @@ function renderIsland() {
 
   let tone = 'idle';
   if (mode === 'error') tone = 'error';
-  else if (mode === 'login') tone = 'amber';
+  else if (mode === 'pay') tone = 'pay';
+  else if (mode === 'login' || mode === 'unread') tone = 'amber';
   else if (delivered) tone = 'green';
   else if (ended) tone = 'muted';
   else if (isNear) tone = 'near';
@@ -682,8 +731,8 @@ function renderIsland() {
 
   const emblem = mode === 'order'
     ? (STAGE_ICONS[Math.max(0, Math.min(STAGES.length - 1, order.stage))] || ICONS.bowl)
-    : mode === 'login' ? ICONS.shield
-      : mode === 'error' ? ICONS.eye : ICONS.bowl;
+    : mode === 'pay' ? ICONS.wallet : mode === 'login' ? ICONS.shield
+      : mode === 'error' || mode === 'unread' ? ICONS.eye : ICONS.bowl;
 
   let title = '等待你的下一餐';
   let meta = state.monitoring ? '正在盯着官方页面' : '单击展开，双击回到看板';
@@ -711,6 +760,11 @@ function renderIsland() {
     } else {
       heroMetric = order.stage_label || '进行中';
     }
+  } else if (mode === 'pay') {
+    title = '请核对并付款';
+    meta = '付款由你亲自完成';
+    heroMetric = '待付款';
+    badge = '等你付款';
   } else if (mode === 'login') {
     title = '请在浏览器手动登录';
     meta = '独立窗口等待登录';
@@ -721,6 +775,11 @@ function renderIsland() {
     meta = '双击回到看板重新连接';
     heroMetric = '未连接';
     badge = '已断开';
+  } else if (mode === 'unread') {
+    title = '暂时读不到订单状态';
+    meta = '请看独立浏览器里的订单页';
+    heroMetric = '待确认';
+    badge = '待确认';
   } else if (tracker) {
     title = tracker.page_kind === 'home' ? '饿了么已打开' : `${tracker.page_label || '官方页面'}已连接`;
     meta = '点开订单后自动同步进度';
@@ -740,10 +799,13 @@ function renderIsland() {
   const titleBefore = $('islandTitle').renderedText;
   setText($('islandTitle'), title);
   setText($('islandMeta'), meta);
+  if (state.windowMode === 'island-side' && Array.from(heroMetric).length > (/[^\x00-\x7f]/.test(heroMetric) ? 4 : 6)) {
+    heroMetric = activeStage >= 0 ? SHORT_STAGES[activeStage] : badge; // the vertical form is narrow
+  }
   rollText($('islandMetric'), heroMetric);
   $('islandMetric').dataset.tone = tone;
   // A nudge for the moments worth a glance; ordinary readings stay calm.
-  if (titleBefore !== undefined && (titleBefore !== title || (toneBefore !== tone && isNear))) {
+  if (titleBefore !== undefined && (titleBefore !== title || (toneBefore !== tone && isNear)) && !state.windowMode.startsWith('island-tucked')) {
     animate($('islandShell'), [{transform: 'none'}, {transform: 'scale(1.035, 1.05)', offset: .3}, {transform: 'none'}], {duration: 620});
   }
 
@@ -767,14 +829,26 @@ function renderIsland() {
   const alertMatch = ALERTS.find(([m]) => m === state.alertDistance) || ALERTS[0];
   $('islandAlertLabel').textContent = alertMatch[0] === 0 ? '仅送达' : alertMatch[0] === 1000 ? '1km提醒' : '500m提醒';
   $('islandAlertBtn').classList.toggle('is-active', state.alertDistance > 0);
+  $('islandOrdersLabel').textContent = mode === 'pay' ? '已付款' : '订单';
+  $('islandOrdersBtn').title = mode === 'pay' ? '已经付过了（例如在手机上），打开订单看进度' : '打开订单';
 }
 
-function applyWindowMode(mode) {
-  const normalized = mode === 'island' || mode === 'island-expanded' ? mode : 'dashboard';
-  const open = normalized === 'island-expanded';
-  state.windowMode = normalized;
-  document.body.dataset.windowMode = normalized;
+// applyWindowMode takes the exact form from the backend, such as
+// "island-side-left", and the edge if it is known.
+function applyWindowMode(mode, dock) {
+  const [, form = 'dashboard', edge] = String(mode || '').match(/^(island(?:-expanded|-side|-tucked)?)(?:-(left|right|top))?$/) || [];
+  if (dock !== undefined) state.dock = dock;
+  else if (form === 'island') state.dock = '';
+  else if (edge && edge !== 'top') state.dock = edge;
+  const open = form === 'island-expanded';
+  state.windowMode = form;
+  document.body.dataset.windowMode = form;
+  document.body.dataset.edge = edge || state.dock;
   delete document.body.dataset.leaving;
+  const stand = $('islandStandBtn');
+  setHTML(stand, state.dock ? ICONS.lie : ICONS.stand);
+  stand.title = state.dock ? '改回横排' : '改成竖排，贴在屏幕边上';
+  stand.setAttribute('aria-label', stand.title);
   $('islandBody').inert = !open;
   const toggle = $('islandExpandBtn');
   toggle.setAttribute('aria-expanded', String(open));
@@ -788,22 +862,23 @@ let requestedMode = '';
 
 // switchWindowMode keeps the native window large enough for the animation: it
 // grows before the island opens and shrinks only after the island has closed.
-async function switchWindowMode(mode) {
+async function switchWindowMode(mode, change = () => api.SetWindowMode(mode)) {
   const before = state.windowMode;
   if (mode === before) return;
   const current = switchCount += 1;
-  if (mode === 'dashboard' || before === 'dashboard') {
+  const grows = before === 'island' && mode === 'island-expanded';
+  const shrinks = before === 'island-expanded' && mode === 'island' && !state.dock;
+  if (!grows && !shrinks) {
     document.body.dataset.leaving = before === 'dashboard' ? 'dashboard' : 'island';
     await wait(150);
-  } else if (mode === 'island') {
+  } else if (shrinks) {
     applyWindowMode(mode);
     await wait(ISLAND_COLLAPSE_MS);
   }
   if (current !== switchCount) return;
   requestedMode = mode;
   try {
-    const bound = !native || typeof window.go?.main?.App?.SetWindowMode === 'function';
-    const actual = bound ? await api.SetWindowMode(mode) : mode;
+    const actual = await change();
     if (current === switchCount) applyWindowMode(actual || mode);
   } catch (error) {
     delete document.body.dataset.leaving;
@@ -868,6 +943,18 @@ function openOrders() {
   });
 }
 
+function goPay() {
+  return withBusy('pay', null, async () => {
+    try {
+      await api.ShowBrowser();
+      state.monitorNote = '付款窗口已在最前面，请核对后付款';
+    } catch (error) {
+      if (state.windowMode !== 'dashboard') await switchWindowMode('dashboard'); // the island has no room to say why
+      throw error;
+    }
+  });
+}
+
 function toggleMonitor() {
   const btn = $('monitorBtn');
   return withBusy('monitor', btn, async () => {
@@ -909,7 +996,8 @@ async function copyCommand() {
   setTimeout(() => { state.copied = false; renderAgent(); }, 1600);
 }
 
-$('openHomeBtn').addEventListener('click', openHome);
+$('openHomeBtn').addEventListener('click', () => (currentMode(state.tracker) === 'pay' ? goPay() : openHome()));
+document.querySelectorAll('[data-pay]').forEach((button) => button.addEventListener('click', goPay));
 $('openOrdersBtn').addEventListener('click', openOrders);
 $('monitorBtn').addEventListener('click', toggleMonitor);
 $('copyBtn').addEventListener('click', copyCommand);
@@ -917,11 +1005,18 @@ $('toIslandBtn').addEventListener('click', () => switchWindowMode('island'));
 $('winMinBtn').addEventListener('click', () => api.MinimizeWindow?.());
 $('winCloseBtn').addEventListener('click', () => api.CloseWindow?.());
 $('islandExpandBtn').addEventListener('click', () => switchWindowMode(state.windowMode === 'island-expanded' ? 'island' : 'island-expanded'));
+$('islandStandBtn').addEventListener('click', () => switchWindowMode('', () => api.SetIslandVertical(!state.dock)));
+$('islandTuckBtn').addEventListener('click', () => switchWindowMode('island-tucked'));
+$('islandHandle').addEventListener('click', () => switchWindowMode('island'));
 $('islandFullBtn').addEventListener('click', () => switchWindowMode('dashboard'));
 $('islandExpandFullBtn').addEventListener('click', () => switchWindowMode('dashboard'));
 $('islandCloseBtn').addEventListener('click', () => api.CloseWindow?.());
+$('islandHead').addEventListener('mousedown', (event) => {
+  // The window system does the dragging; the backend looks where it ends.
+  if (event.button === 0 && !event.target.closest('button')) api.IslandGrabbed();
+});
 $('islandHead').addEventListener('click', (event) => {
-  if (!event.target.closest('button') && state.windowMode === 'island') switchWindowMode('island-expanded');
+  if (!event.target.closest('button') && (state.windowMode === 'island' || state.windowMode === 'island-side')) switchWindowMode('island-expanded');
 });
 $('islandHead').addEventListener('dblclick', (event) => {
   if (!event.target.closest('button')) switchWindowMode('dashboard');
@@ -990,11 +1085,14 @@ if (native) {
   EventsOn('eleme-monitoring', (info) => {
     applyMonitoringState(info);
   });
-  EventsOn('eleme-window-mode', (mode) => {
+  EventsOn('eleme-paid', () => {
+    if (state.windowMode === 'dashboard' || state.windowMode === 'island-expanded') switchWindowMode('island');
+  });
+  EventsOn('eleme-window-mode', (mode, dock) => {
     // Another process may switch the form too; that cancels a switch under way.
     if (mode !== requestedMode) switchCount += 1;
     requestedMode = mode;
-    applyWindowMode(mode);
+    applyWindowMode(mode, dock);
   });
   api.GetMCPCommand().then((command) => {
     state.mcpCommand = command || '';
@@ -1029,7 +1127,7 @@ if (!native) {
   let step = demoStep;
   const playing = urlParams.get('demo') === 'play';
   setInterval(() => {
-    if (!state.monitoring) return;
+    if (!state.monitoring || demoUnread || demoPay) return;
     if (playing) step = (step + 1) % DEMO_ORDERS.length;
     applyTracker({...state.demoTracker, order: DEMO_ORDERS[step], updated_at: demoNow()});
   }, playing ? 4000 : state.interval * 1000);

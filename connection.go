@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,6 +91,10 @@ func errBrowserClosed() error {
 	return &ActionError{Code: "browser_closed", Message: "独立浏览器窗口已关闭或断开。请点击“打开饿了么”，或让 Agent 调用 eleme_open / eleme_open_orders 重新打开。"}
 }
 
+func errPaymentOpen() error {
+	return &ActionError{Code: "payment_open", Message: "独立浏览器正停在支付页，程序不会打扰付款。请用户在该窗口里完成付款或返回，回到饿了么页面后会自动继续。如果用户已经在手机等别处付过款，点看板或灵动岛上的“已付款”就能看订单。"}
+}
+
 func (b *BrowserManager) attach(ctx context.Context, launch bool) error {
 	if err := b.lock(ctx); err != nil {
 		return err
@@ -99,7 +104,9 @@ func (b *BrowserManager) attach(ctx context.Context, launch bool) error {
 		return errBrowserClosed()
 	}
 	if b.ctx != nil {
-		if b.connectionAlive() {
+		// While the user pays, the page is theirs alone: it is neither read nor
+		// left. Connecting anew finds another official tab, or says so.
+		if page, alive := b.connectedPage(); alive && !b.isPaymentPage(page) {
 			return nil
 		}
 		b.disconnect()
@@ -162,28 +169,29 @@ func (b *BrowserManager) attach(ctx context.Context, launch bool) error {
 // connectionAlive reports whether both the browser and the tab we drive still
 // exist. chromedp does not cancel its context when only the tab is closed, and
 // commands sent to a closed tab would otherwise wait for a reply forever.
-func (b *BrowserManager) connectionAlive() bool {
+func (b *BrowserManager) connectedPage() (pageURL string, alive bool) {
 	if b.ctx.Err() != nil {
-		return false
+		return "", false
 	}
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(b.endpoint + "/json/list")
 	if err != nil {
-		return false
+		return "", false
 	}
 	defer resp.Body.Close()
 	var tabs []struct {
-		ID string `json:"id"`
+		ID  string `json:"id"`
+		URL string `json:"url"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tabs); err != nil {
-		return false
+		return "", false
 	}
 	for _, tab := range tabs {
 		if tab.ID == string(b.targetID) {
-			return true
+			return tab.URL, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // bounded runs a chromedp setup step that must use the long-lived context
@@ -210,6 +218,30 @@ func bounded(limit time.Duration, step func() error) error {
 	}
 }
 
+// choosePage picks the tab to work in, preferring the pages where orders are
+// placed. paying is true when there is none because the user is on a page where
+// they pay. blank is an unused tab.
+func (b *BrowserManager) choosePage(targets []*target.Info) (official, blank target.ID, paying bool) {
+	for _, info := range targets {
+		if info.Type != "page" {
+			continue
+		}
+		parsed, err := url.Parse(info.URL)
+		switch {
+		case b.isPaymentPage(info.URL):
+			paying = true
+		case b.managedPageURL(info.URL):
+			return info.TargetID, "", false
+		case err != nil:
+		case official == "" && strings.EqualFold(parsed.Scheme, "https") && isOfficialPageHost(parsed.Hostname()):
+			official = info.TargetID
+		case blank == "" && info.URL == "about:blank":
+			blank = info.TargetID
+		}
+	}
+	return official, blank, paying && official == ""
+}
+
 // connect attaches to the official tab. Without one it opens a tab only if
 // openTab is set: Chrome can outlive its last window for a while.
 func (b *BrowserManager) connect(endpoint string, openTab bool) error {
@@ -223,24 +255,21 @@ func (b *BrowserManager) connect(endpoint string, openTab bool) error {
 		releaseConnection(nil, nil, rootCancel, allocCancel)
 		return err
 	}
-	var targetID target.ID
-	sawPage := false
+	var targetID, blankID target.ID
+	paying, sawPage := false, false
 	// A freshly spawned Chrome can briefly expose about:blank before its
 	// initial navigation commits. Prefer the official tab and wait briefly.
 	for attempt := 0; attempt < 24; attempt++ {
-		for _, info := range targets {
-			if info.Type != "page" {
-				continue
-			}
-			sawPage = true
-			if b.managedPageURL(info.URL) {
-				targetID = info.TargetID
-				break
-			}
-		}
+		targetID, blankID, paying = b.choosePage(targets)
 		if targetID != "" {
 			break
 		}
+		// A new tab would cover the payment.
+		if paying {
+			releaseConnection(nil, nil, rootCancel, allocCancel)
+			return errPaymentOpen()
+		}
+		sawPage = sawPage || slices.ContainsFunc(targets, func(info *target.Info) bool { return info.Type == "page" })
 		time.Sleep(250 * time.Millisecond)
 		targets, _ = chromedp.Targets(root)
 	}
@@ -253,6 +282,10 @@ func (b *BrowserManager) connect(endpoint string, openTab bool) error {
 	}
 	var ctx context.Context
 	var cancel context.CancelFunc
+	goHome := targetID == ""
+	if goHome {
+		targetID = blankID
+	}
 	if targetID != "" {
 		ctx, cancel = chromedp.NewContext(root, chromedp.WithTargetID(targetID))
 	} else {
@@ -278,6 +311,11 @@ func (b *BrowserManager) connect(endpoint string, openTab bool) error {
 		emulation.SetDeviceMetricsOverride(mobileWidth, mobileHeight, 2, true).
 			WithScreenWidth(mobileWidth).WithScreenHeight(mobileHeight),
 	)
+	if goHome { // an empty tab would tell neither the user nor the agent anything
+		homeCtx, homeCancel := context.WithTimeout(ctx, operationTimeout)
+		defer homeCancel()
+		_ = chromedp.Run(homeCtx, chromedp.Navigate(b.homeURL))
+	}
 	return nil
 }
 

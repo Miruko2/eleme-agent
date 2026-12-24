@@ -18,6 +18,7 @@ const (
 	defaultRefreshEverySlow = 60 * time.Second
 	defaultRefreshIdle      = 30 * time.Second
 	defaultRefreshHeld      = 2 * time.Minute
+	defaultOpenGrace        = 6 * time.Second
 	refreshSettleTimeout    = 8 * time.Second
 )
 
@@ -63,6 +64,40 @@ func (s *rawPageState) held() time.Duration {
 
 // isBrowserErrorPage is true for Chrome's own "no internet" page.
 func isBrowserErrorPage(url string) bool { return strings.HasPrefix(url, "chrome-error:") }
+
+// unsettled is true for a page that was opened a moment ago and does not show
+// what it is yet. The site can pass through its login page without asking for
+// anything, and an order stays blank for some seconds.
+func (b *BrowserManager) unsettled(state *rawPageState, tracker *Tracker) bool {
+	if state.age() >= b.openGrace {
+		return false
+	}
+	return tracker.PageKind == "login" ||
+		tracker.PageKind == "order_detail" && tracker.Order == nil && statusHeading(state.TitleHint) == ""
+}
+
+// readSettled reads the page, giving one that has only just been opened time to
+// show what it is.
+func (b *BrowserManager) readSettled(ctx context.Context, launch bool) (*rawPageState, *Tracker, error) {
+	state, err := b.readPageStateRetryMode(ctx, launch)
+	if err != nil {
+		return nil, nil, err
+	}
+	tracker := b.trackerFromState(state)
+	for deadline := time.Now().Add(b.openGrace); b.unsettled(state, tracker) && time.Now().Before(deadline); {
+		if err := b.run(ctx, chromedp.Sleep(400*time.Millisecond)); err != nil {
+			return nil, nil, err
+		}
+		fresh, err := b.readPageStateRetryMode(ctx, false)
+		if ctx.Err() != nil || isTerminalTrackerErr(err) {
+			return nil, nil, err
+		}
+		if err == nil {
+			state, tracker = fresh, b.trackerFromState(fresh)
+		}
+	}
+	return state, tracker, nil
+}
 
 // refreshDue decides whether the order page should be reloaded now. The page's
 // own age is used, so the desktop app and the MCP server, which share the tab,
@@ -116,11 +151,10 @@ func (b *BrowserManager) liveTracker(ctx context.Context, launch bool) (*Tracker
 }
 
 func (b *BrowserManager) liveTrackerCore(ctx context.Context, launch bool) (*Tracker, error) {
-	state, err := b.readPageStateRetryMode(ctx, launch)
+	state, current, err := b.readSettled(ctx, launch)
 	if err != nil {
 		return nil, err
 	}
-	current := b.trackerFromState(state)
 	b.live.remember(state.URL, current)
 
 	var reload chromedp.Action
@@ -168,7 +202,7 @@ func (b *BrowserManager) liveTrackerCore(ctx context.Context, launch bool) (*Tra
 			mapPending := current.Order != nil && current.Order.DistanceM > 0 && fresh.Order != nil &&
 				fresh.Order.DistanceM == 0 && fresh.Order.StatusKey == current.Order.StatusKey &&
 				time.Until(deadline) > refreshSettleTimeout/2
-			if (fresh.Order != nil || moved) && fresh.Fingerprint == previous && !mapPending {
+			if (fresh.Order != nil || moved && !b.unsettled(state, fresh)) && fresh.Fingerprint == previous && !mapPending {
 				b.live.remember(state.URL, fresh)
 				return fresh, nil
 			}

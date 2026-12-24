@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -64,7 +65,8 @@ func fakeManager(site *fakeSite, dir string) *BrowserManager {
 	b.profileDir = filepath.Join(dir, "profile")
 	b.prefs = NewPreferencesStore(filepath.Join(dir, "preferences.json"))
 	b.homeURL, b.ordersURL = site.url("/index/index"), site.url("/order-list/index")
-	b.launchArgs = []string{"--headless=new"}
+	// A system proxy would take the requests to the internet, past any rule here.
+	b.launchArgs = []string{"--headless=new", "--no-proxy-server"}
 	return b
 }
 
@@ -90,7 +92,7 @@ func quitChrome(b *BrowserManager) {
 	}
 }
 
-func startFake(t *testing.T) (*fakeSite, *BrowserManager) {
+func startFake(t *testing.T, launchArgs ...string) (*fakeSite, *BrowserManager) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("needs a real browser")
@@ -101,6 +103,7 @@ func startFake(t *testing.T) (*fakeSite, *BrowserManager) {
 	chromeSlots <- struct{}{}
 	site := newFakeSite(t)
 	b := fakeManager(site, t.TempDir())
+	b.launchArgs = append(b.launchArgs, launchArgs...)
 	t.Cleanup(func() {
 		quitChrome(b)
 		b.Close()
@@ -108,7 +111,10 @@ func startFake(t *testing.T) (*fakeSite, *BrowserManager) {
 			_ = b.chrome.Process.Kill()
 			_, _ = b.chrome.Process.Wait()
 		}
-		time.Sleep(300 * time.Millisecond) // let Windows release the profile files
+		// Windows releases the profile files some time after the browser is gone.
+		for deadline := time.Now().Add(8 * time.Second); os.RemoveAll(b.profileDir) != nil && time.Now().Before(deadline); {
+			time.Sleep(200 * time.Millisecond)
+		}
 		<-chromeSlots
 	})
 	if err := b.ensure(context.Background()); err != nil {
@@ -787,16 +793,6 @@ func TestP1GuardsAndSensitiveObservation(t *testing.T) {
 		t.Errorf("countdown pay page did not restrict unknown control: %v", err)
 	}
 
-	// Payment page blocks every click and type.
-	site.set("/cashier/index", `<button onclick="document.title='BAD'">下一步</button><input placeholder="备注">`)
-	b.mustOpen(t, site.url("/cashier/index"))
-	if _, err := b.ClickRef(ctx, b.refFor(t, "下一步")); errorCode(err) != "human_confirmation_required" {
-		t.Errorf("cashier click error = %q, want human_confirmation_required", errorCode(err))
-	}
-	if _, err := b.TypeRef(ctx, b.refFor(t, "备注"), "abc"); errorCode(err) != "human_confirmation_required" {
-		t.Errorf("cashier type error = %q, want human_confirmation_required", errorCode(err))
-	}
-
 	// Official address page refuses delete/edit clicks.
 	site.set("/pages-poi/address", `<div class="poi-address-card"><button onclick="document.title='BAD'">删除</button><button onclick="document.title='BAD'">编辑</button></div>`)
 	b.mustOpen(t, site.url("/pages-poi/address"))
@@ -818,5 +814,175 @@ func TestP1GuardsAndSensitiveObservation(t *testing.T) {
 	}
 	if _, err := b.TypeRef(ctx, b.refFor(t, "输入框"), "abc"); errorCode(err) != "human_confirmation_required" {
 		t.Errorf("external origin type error = %q, want human_confirmation_required", errorCode(err))
+	}
+
+	// A payment page is out of bounds altogether.
+	site.set("/cashier/index", `<button onclick="document.title='BAD'">下一步</button><input placeholder="备注">`)
+	b.mustOpen(t, site.url("/cashier/index"))
+	if _, err := b.Observe(ctx, 0, 0); errorCode(err) != "payment_open" {
+		t.Errorf("cashier observe error = %q, want payment_open", errorCode(err))
+	}
+	if _, err := b.ClickRef(ctx, "e1"); errorCode(err) != "payment_open" {
+		t.Errorf("cashier click error = %q, want payment_open", errorCode(err))
+	}
+	if _, err := b.TypeRef(ctx, "e2", "abc"); errorCode(err) != "payment_open" {
+		t.Errorf("cashier type error = %q, want payment_open", errorCode(err))
+	}
+}
+
+// The official page opens empty and then draws its addresses one after another.
+func TestAddressesAreWaitedFor(t *testing.T) {
+	t.Parallel()
+	site, b := startFake(t)
+	ctx := context.Background()
+	const path = "/pages-poi/address"
+	site.set("/index/index", "<div>送至 滨江花园 推荐商家 附近好店</div>")
+	late := func(delay int, detail string) string {
+		card := addressCard("滨江花园", "", "林小满", "13800138000", detail, "location.href=\\'"+site.url("/index/index")+"\\'")
+		return fmt.Sprintf(`setTimeout(function(){root.insertAdjacentHTML('beforeend','%s')},%d);`, card, delay)
+	}
+	site.set(path, `<div id=root></div><script>`+late(1300, "3栋1201")+late(1500, "9栋602")+`</script>`)
+	open := func() { b.mustOpen(t, site.url(path)) }
+
+	open()
+	list, err := b.ListAddresses(ctx)
+	if err != nil || len(list.Addresses) != 2 {
+		t.Fatalf("addresses that are drawn late: %+v err=%v", list, err)
+	}
+	open()
+	if _, err := b.SelectAddress(ctx, list.Addresses[1].ID, "", false); err != nil {
+		t.Errorf("selecting an address that is drawn late: %v", err)
+	}
+
+	site.set(path, "<div>还没有收货地址</div>")
+	open()
+	started := time.Now()
+	list, err = b.ListAddresses(ctx)
+	if err != nil || len(list.Addresses) != 0 || list.Notice == "" {
+		t.Errorf("no addresses: %+v err=%v", list, err)
+	}
+	if took := time.Since(started); took > addressTimeout+3*time.Second {
+		t.Errorf("reading an empty list took %s", took)
+	}
+}
+
+func pageTabs(t *testing.T, b *BrowserManager) (urls []string) {
+	t.Helper()
+	response, err := http.Get(b.readEndpoint() + "/json/list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var tabs []struct{ Type, URL string }
+	if err := json.NewDecoder(response.Body).Decode(&tabs); err != nil {
+		t.Fatal(err)
+	}
+	for _, tab := range tabs {
+		if tab.Type == "page" {
+			urls = append(urls, tab.URL)
+		}
+	}
+	return urls
+}
+
+// A new tab used to cover the payment page, and stayed empty.
+func TestPaymentIsNotCoveredByATab(t *testing.T) {
+	t.Parallel()
+	site, b := startFake(t, "--host-resolver-rules=MAP *.alipay.com 127.0.0.1")
+	ctx := context.Background()
+	provider := strings.Replace(site.url("/cashier/index"), "127.0.0.1", "cashier.alipay.com", 1)
+	site.set("/cashier/index", "<div>输入支付密码</div>")
+
+	// An unused tab is taken over instead of adding one more.
+	b.mustOpen(t, "about:blank")
+	first := fakeManager(site, filepath.Dir(b.portFile))
+	defer first.Close()
+	if tracker, err := first.Tracker(ctx); err != nil || tracker.PageKind != "home" {
+		t.Errorf("attaching to an unused tab: %+v err=%v", tracker, err)
+	}
+	if tabs := pageTabs(t, b); len(tabs) != 1 || tabs[0] != b.homeURL {
+		t.Errorf("tabs after taking over an unused one: %v", tabs)
+	}
+
+	b.mustOpen(t, provider)
+	other := fakeManager(site, filepath.Dir(b.portFile))
+	defer other.Close()
+	if _, err := other.Observe(ctx, 0, 0); errorCode(err) != "payment_open" {
+		t.Errorf("observing while the user pays: %v", err)
+	}
+	var focus orderFocus
+	if tracker := (&App{browser: other}).pollTracker(ctx, true, &focus); tracker.PageKind != "payment" || tracker.Error != "" || tracker.Notice == "" {
+		t.Errorf("dashboard while the user pays: %+v", tracker)
+	}
+	if tabs := pageTabs(t, b); len(tabs) != 1 || tabs[0] != provider {
+		t.Errorf("tabs while the user pays: %v", tabs)
+	}
+}
+
+// Reloading an order can pass through the login page without asking for
+// anything, and the order itself is drawn some seconds later.
+func TestPagesGetTimeToShowWhatTheyAre(t *testing.T) {
+	t.Parallel()
+	site, b := startFake(t)
+	ctx := context.Background()
+	b.refreshEvery, b.refreshIdle = time.Second, 0
+	const detail, login = "/order-detail/index", "/login/index"
+	order := `<div id=root></div><script>setTimeout(function(){root.innerHTML='<div class="order-detail-status__title">骑手正在送货</div>'},1200)</script>`
+	site.set(login, `<div>登录</div><script>setTimeout(function(){location.replace('`+site.url(detail)+`')},900)</script>`)
+	site.set(detail, `<script>if(performance.getEntriesByType('navigation')[0].type==='reload') location.replace('`+site.url(login)+`')</script>`+order)
+
+	for _, start := range []string{login, detail} {
+		b.mustOpen(t, site.url(start))
+		if tracker, err := b.Tracker(ctx); err != nil || tracker.LoginRequired || tracker.Order == nil {
+			t.Errorf("reading right after opening %s: %+v err=%v", start, tracker, err)
+		}
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if tracker, err := b.LiveTracker(ctx); err != nil || tracker.LoginRequired || tracker.Order == nil || tracker.Stale {
+		t.Errorf("reload that passes through the login page: %+v err=%v", tracker, err)
+	}
+
+	// A login page that stays is reported.
+	site.set(login, "<div>请输入手机号登录</div>")
+	b.mustOpen(t, site.url(login))
+	if tracker, err := b.Tracker(ctx); err != nil || !tracker.LoginRequired {
+		t.Errorf("real login page: %+v err=%v", tracker, err)
+	}
+}
+
+func TestRefundTabAndHiddenPhones(t *testing.T) {
+	t.Parallel()
+	site, b := startFake(t)
+	ctx := context.Background()
+	refund := `<div role="tab" aria-label="退款" onclick="document.title='CLICKED'"><div>退款</div></div>`
+	for _, tc := range []struct{ path, body, want string }{
+		{"/order-list/index", `<div role="tab">全部</div>` + refund, ""},
+		{"/order-list/index", `<div role="button" onclick="document.title='CLICKED'">退款</div>`, "human_confirmation_required"},
+		{"/order-list/index", `<div role="tab" onclick="document.title='CLICKED'">申请退款</div>`, "human_confirmation_required"},
+		{"/order-list/index", `<div role="tab" aria-label="取消并退款" onclick="document.title='CLICKED'">退款</div>`, "human_confirmation_required"},
+		{"/order-detail/index", refund, "human_confirmation_required"},
+	} {
+		site.set(tc.path, tc.body)
+		b.mustOpen(t, site.url(tc.path))
+		_, err := b.ClickRef(ctx, b.refFor(t, "退款"))
+		if clicked := b.eval(t, "document.title") == "CLICKED"; errorCode(err) != tc.want || clicked != (tc.want == "") {
+			t.Errorf("%s %s: clicked=%v err=%v", tc.path, tc.body, clicked, err)
+		}
+	}
+
+	site.set("/other/index", `<title>13800138000</title><div>示例花园3栋 林小满 13800138000</div><p>138 0013 8001</p><p>+86 138-0013-8002</p>
+		<div>订单号</div><div>8093013800138003224</div><button title="13800138004">`+strings.Repeat("很长的地址", 16)+`13800138005</button>`)
+	b.mustOpen(t, site.url("/other/index"))
+	view, err := b.Observe(ctx, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(view)
+	text := strings.ReplaceAll(string(data), "8093013800138003224", "ORDER")
+	if strings.Contains(text, "138") || strings.Count(view.Text, "[手机号已隐藏]") != 4 {
+		t.Errorf("phone numbers in the observation: %s", data)
+	}
+	if !strings.Contains(view.Text, "8093013800138003224") || !strings.Contains(view.Text, "示例花园3栋 林小满") {
+		t.Errorf("hiding phone numbers changed other text: %s", view.Text)
 	}
 }
