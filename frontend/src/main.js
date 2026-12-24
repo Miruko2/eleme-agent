@@ -1,4 +1,5 @@
 import {
+  ChooseAddress,
   CloseWindow,
   GetAlertDistance,
   GetMCPCommand,
@@ -7,6 +8,7 @@ import {
   GetTracker,
   GetWindowMode,
   IslandGrabbed,
+  ListAddresses,
   MinimizeWindow,
   OpenEleme,
   OpenOrders,
@@ -28,7 +30,7 @@ const STAGES = ['已下单', '商家接单', '骑手接单', '已取餐', '配�
 const SHORT_STAGES = ['下单', '商家', '骑手', '取餐', '配送', '送达'];
 const AGENT_PROMPTS = [
   '帮我找附近评分高的麻辣烫',
-  '用记住的地址，点两杯拿铁',
+  '点两杯拿铁，备注少冰、放门口',
   '骑手离我 500 米时叫我一声',
   '外卖送到了直接提醒我',
 ];
@@ -65,6 +67,7 @@ const ICONS = {
   stand: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3.5" width="8" height="17" rx="4"/><path d="M12 7.5v.01M12 12v4.5"/></svg>',
   lie: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="8" width="17" height="8" rx="4"/><path d="M7.5 12h.01M12 12h4.5"/></svg>',
   tuck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M12 19V9.5M7.8 13.2L12 9l4.2 4.2"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1"/><path d="M19.5 3.5v4.2h-4.2"/></svg>',
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15.5H6l1.4-2.2V10a4.6 4.6 0 1 1 9.2 0v3.3z"/><path d="M10.2 18.2a2 2 0 0 0 3.6 0"/></svg>',
 };
 
@@ -115,7 +118,24 @@ const demoAddress = {
   saved_at: demoNow(),
 };
 
+const demoAddresses = [
+  {...demoAddress, title: '滨江花园 3栋1201', recipient_masked: '林••', phone_masked: '138****8000'},
+  {address_id: 'addr_1123456789abcdef', title: '示例科技园 B座5楼前台', tag: '公司', recipient_masked: '林••', phone_masked: '138****8000'},
+  {address_id: 'addr_2123456789abcdef', title: '滨江花园 9栋602', recipient_masked: '周•', phone_masked: '139****9000'},
+  {address_id: 'addr_3123456789abcdef', title: '城南大学 学生公寓7号楼楼下外卖柜', tag: '学校', recipient_masked: '林••', phone_masked: '138****8000'},
+  {address_id: 'addr_4123456789abcdef', title: '云上酒店(示例路店) 705', recipient_masked: '林••', phone_masked: '138****8000'},
+];
+
 const demoApi = {
+  async ListAddresses() {
+    await wait(900);
+    return {addresses: demoAddresses};
+  },
+  async ChooseAddress(id) {
+    await wait(700);
+    const chosen = demoAddresses.find((address) => address.address_id === id);
+    return {saved: {...chosen, title: chosen.title.split(' ')[0]}, applied: true, notice: '已在官方页面选好，之后点单都送到这里'};
+  },
   async GetMCPCommand() {
     return '"C:\\path\\to\\eleme-agent.exe" --mcp';
   },
@@ -162,7 +182,7 @@ const demoApi = {
 };
 
 const api = native
-  ? {CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetWindowMode, IslandGrabbed, MinimizeWindow, OpenEleme, OpenOrders, SetAlertDistance, SetIslandVertical, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
+  ? {ChooseAddress, CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetWindowMode, IslandGrabbed, ListAddresses, MinimizeWindow, OpenEleme, OpenOrders, SetAlertDistance, SetIslandVertical, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
   : demoApi;
 
 const state = {
@@ -179,7 +199,11 @@ const state = {
   mcpCommand: '',
   copied: false,
   busy: '',
-  savedAddress: native ? null : demoAddress,
+  savedAddress: native ? null : demoAddress, // the one used last
+  addresses: null, // the official list, once it has been read
+  addressOpen: false,
+  addressBusy: '', // 'list', or the id of the address being chosen
+  addressNote: '',
   monitorNote: native ? '尚未开启' : '实时追踪已开启 · 每 5 秒读取一次',
 };
 
@@ -282,14 +306,14 @@ app.innerHTML = `
                 <span id="pageUrl">点击“打开饿了么”开始</span>
               </div>
             </div>
-            <div class="info-row" id="savedAddressBox">
+            <button class="address-top" id="savedAddressBox" type="button" aria-expanded="false" aria-controls="addressPanel">
               <span class="info-icon">${ICONS.pin}</span>
-              <div class="info-copy">
-                <strong id="savedAddressLabel">还未记住地址</strong>
-                <span>默认收货地址</span>
-              </div>
-              <span class="info-tag" id="savedAddressBadge">待设置</span>
-            </div>
+              <span class="info-copy">
+                <strong id="savedAddressLabel"></strong>
+                <span id="savedAddressHint"></span>
+              </span>
+              <span class="address-chevron">${ICONS.chevronDown}</span>
+            </button>
 
             <div class="open-actions">
               <button class="btn btn-primary" id="openHomeBtn" type="button">${ICONS.external}<span>打开饿了么</span></button>
@@ -311,6 +335,16 @@ app.innerHTML = `
               </div>
               <button class="btn btn-track" id="monitorBtn" type="button">${ICONS.play}<span>开启实时追踪</span></button>
               <div class="monitor-note" id="monitorNote">${state.monitorNote}</div>
+            </div>
+
+            <div class="address-panel" id="addressPanel" role="group" aria-label="选择收货地址" inert>
+              <div class="address-head">
+                <h3>送到哪里</h3>
+                <button class="address-tool" id="addressRefreshBtn" type="button" aria-label="重新读取地址" title="重新读取官方地址">${ICONS.refresh}</button>
+                <button class="address-tool" id="addressCloseBtn" type="button" aria-label="收起" title="收起">${ICONS.close}</button>
+              </div>
+              <div class="address-list" id="addressList"></div>
+              <p class="address-note" id="addressNote" role="status"></p>
             </div>
           </section>
         </aside>
@@ -695,19 +729,121 @@ function renderAgent() {
 
 function renderSavedAddress() {
   const address = state.savedAddress;
-  const labelEl = $('savedAddressLabel');
+  const label = !address ? '选择收货地址'
+    : address.alias && address.alias !== address.title ? `${address.alias} · ${address.title}` : address.title;
   const box = $('savedAddressBox');
-  if (address) {
-    const label = address.alias && address.alias !== address.title ? `${address.alias} · ${address.title}` : address.title;
-    labelEl.textContent = clip(label, 24);
-    labelEl.title = label;
-    box.classList.add('has-address');
-    $('savedAddressBadge').textContent = '已记住';
-  } else {
-    labelEl.textContent = '还未记住地址';
-    labelEl.title = '让 Agent 选择官方收货地址并记住，之后可一键重新选择';
-    box.classList.remove('has-address');
-    $('savedAddressBadge').textContent = '待设置';
+  setText($('savedAddressLabel'), clip(label, 24));
+  box.title = address ? `${label}\n以后点单默认送到这里，点开可以换` : '点开后从饿了么官方地址里选';
+  // The door number is only known while the official list is in memory.
+  const door = state.addresses?.find((item) => item.address_id === address?.address_id)?.title.split(' ').slice(1).join(' ');
+  $('savedAddressHint').textContent = !address ? '从饿了么已存的地址里选' : door ? `${door} · 点开可换` : '上次用的地址，点开可换';
+  box.setAttribute('aria-expanded', String(state.addressOpen));
+  renderAddressPanel();
+}
+
+function addressCardHTML(address) {
+  const [place, ...door] = String(address.title || '').split(' ');
+  const chosen = address.address_id === state.savedAddress?.address_id;
+  const more = [door.join(' '), address.detail].filter(Boolean).join(' ');
+  const who = [address.recipient_masked, address.phone_masked].filter(Boolean).join(' ');
+  return `<button class="address-card${chosen ? ' is-chosen' : ''}" type="button" data-address="${esc(address.address_id)}" aria-pressed="${chosen}" title="${esc([address.title, address.detail].filter(Boolean).join(' '))}">
+    <span class="address-card-copy">
+      <span class="address-card-place"><strong>${esc(place)}</strong>${address.tag ? `<i>${esc(address.tag)}</i>` : ''}</span>
+      ${more ? `<span>${esc(more)}</span>` : ''}
+      <small>${esc(who)}</small>
+    </span>
+    <span class="address-card-mark">${ICONS.check}</span>
+  </button>`;
+}
+
+function renderAddressPanel() {
+  const panel = $('addressPanel');
+  panel.classList.toggle('is-open', state.addressOpen);
+  panel.inert = !state.addressOpen;
+  const reading = state.addressBusy === 'list';
+  $('addressRefreshBtn').disabled = Boolean(state.addressBusy);
+  $('addressRefreshBtn').classList.toggle('is-spinning', reading);
+  // The address used last lies on top of the pile.
+  const chosenId = state.savedAddress?.address_id;
+  const list = [...(state.addresses || [])].sort((a, b) => (b.address_id === chosenId) - (a.address_id === chosenId));
+  const changed = setHTML($('addressList'), reading && !list.length
+    ? '<div class="address-card is-blank"></div>'.repeat(3)
+    : list.map(addressCardHTML).join(''));
+  $('addressList').querySelectorAll('[data-address]').forEach((card) => {
+    card.disabled = Boolean(state.addressBusy);
+    card.classList.toggle('is-busy', card.dataset.address === state.addressBusy);
+  });
+  const note = reading ? '正在读取饿了么官方地址…'
+    : state.addressBusy ? '正在官方页面上选这个地址…'
+      : state.addressNote || (list.length ? '选过的地址会一直用，直到你换' : '');
+  $('addressNote').textContent = note;
+  return changed;
+}
+
+// fanOut deals the cards from one pile, like the collapsed row suggests.
+function fanOut() {
+  document.querySelectorAll('#addressList .address-card').forEach((card, index) => {
+    animate(card, [
+      {opacity: index ? 0 : .6, transform: `translateY(${-Math.min(index, 6) * 62}px) scale(${1 - Math.min(index, 3) * .04})`},
+      {opacity: 1, transform: 'none'},
+    ], {duration: 520, delay: Math.min(index, 6) * 32, fill: 'backwards'});
+  });
+}
+
+async function readAddresses() {
+  if (state.addressBusy) return;
+  state.addressBusy = 'list';
+  state.addressNote = '';
+  renderAddressPanel();
+  try {
+    const list = await api.ListAddresses();
+    state.addresses = list?.addresses || [];
+    if (!state.addresses.length) state.addressNote = '官方页面上还没有已存的地址，请先在独立浏览器里新增一个。';
+  } catch (error) {
+    state.addressNote = error?.message || String(error);
+  }
+  state.addressBusy = '';
+  if (renderAddressPanel()) fanOut();
+}
+
+function openAddresses(open) {
+  if (state.addressOpen === open) return;
+  state.addressOpen = open;
+  renderSavedAddress();
+  if (!open) {
+    $('savedAddressBox').focus({preventScroll: true});
+    return;
+  }
+  $('addressCloseBtn').focus({preventScroll: true});
+  if (state.addresses?.length) fanOut();
+  else readAddresses();
+}
+
+async function chooseAddress(id) {
+  if (state.addressBusy) return;
+  if (id === state.savedAddress?.address_id && !state.addressNote) {
+    openAddresses(false);
+    return;
+  }
+  state.addressBusy = id;
+  renderAddressPanel();
+  let done = false;
+  try {
+    const choice = await api.ChooseAddress(id);
+    state.savedAddress = choice.saved;
+    state.addressNote = choice.applied ? '' : choice.notice;
+    state.monitorNote = choice.notice;
+    done = choice.applied;
+  } catch (error) {
+    state.addressNote = '没有换成功：' + (error?.message || String(error));
+  }
+  state.addressBusy = '';
+  renderAll();
+  const top = document.querySelector('.address-card.is-chosen');
+  if (top?.dataset.address === id) animate(top, [{transform: 'scale(.97)'}, {transform: 'none'}], {duration: 420});
+  if (done) {
+    await wait(650);
+    openAddresses(false);
   }
 }
 
@@ -1001,6 +1137,16 @@ document.querySelectorAll('[data-pay]').forEach((button) => button.addEventListe
 $('openOrdersBtn').addEventListener('click', openOrders);
 $('monitorBtn').addEventListener('click', toggleMonitor);
 $('copyBtn').addEventListener('click', copyCommand);
+$('savedAddressBox').addEventListener('click', () => openAddresses(true));
+$('addressCloseBtn').addEventListener('click', () => openAddresses(false));
+$('addressRefreshBtn').addEventListener('click', readAddresses);
+$('addressList').addEventListener('click', (event) => {
+  const card = event.target.closest('[data-address]');
+  if (card) chooseAddress(card.dataset.address);
+});
+$('addressPanel').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') openAddresses(false);
+});
 $('toIslandBtn').addEventListener('click', () => switchWindowMode('island'));
 $('winMinBtn').addEventListener('click', () => api.MinimizeWindow?.());
 $('winCloseBtn').addEventListener('click', () => api.CloseWindow?.());

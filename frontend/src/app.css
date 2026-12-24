@@ -43,7 +43,7 @@ svg { display: block; }
 
 /* Line icons share one drawing style. */
 .brand-mark svg, .header-fact svg, .island-switch svg, .win-btn svg, .metric-icon svg, .step-node svg,
-.copy-btn svg, .info-icon svg, .btn svg, .trust-bar svg, .island-pod-icon svg, .island-icon-btn svg, .island-chip-btn svg {
+.copy-btn svg, .info-icon svg, .address-chevron svg, .address-tool svg, .address-card-mark svg, .btn svg, .trust-bar svg, .island-pod-icon svg, .island-icon-btn svg, .island-chip-btn svg {
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
 
@@ -348,7 +348,7 @@ h1 { font-family: var(--display); font-size: 23px; line-height: 1.25; font-weigh
 .copied .copy-icon svg:last-child { opacity: 1; transform: none; }
 
 /* ---------- Controls ---------- */
-.control-card { flex: 1; display: flex; flex-direction: column; padding: 18px 20px 14px; }
+.control-card { position: relative; isolation: isolate; overflow: hidden; flex: 1; display: flex; flex-direction: column; padding: 18px 20px 14px; }
 .control-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .control-head h3 { font-family: var(--display); font-size: 17px; font-weight: 700; }
 .monitor-state { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; transition: color .3s ease; }
@@ -366,8 +366,66 @@ h1 { font-family: var(--display); font-size: 23px; line-height: 1.25; font-weigh
 .info-copy > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .info-copy strong { font-size: 13.5px; font-weight: 400; line-height: 1.45; color: var(--ink); }
 .info-copy span { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
-.info-tag { flex-shrink: 0; color: var(--muted); font-size: 12px; }
-.has-address .info-tag { color: var(--green-text); }
+
+/* The address used last lies on a pile; opening it deals the others out. */
+.address-top {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%; margin: auto 0; padding: 8px 10px;
+  color: inherit; text-align: left; background: #fbf9f6; border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+  transition: transform .3s var(--ease-out), border-color .2s ease, box-shadow .3s ease;
+}
+.address-top::before, .address-top::after {
+  content: ""; position: absolute; left: 9px; right: 9px; bottom: -5px; height: 12px; z-index: -1;
+  background: #f7f3ed; border: 1px solid #e4ded5; border-top: 0; border-radius: 0 0 12px 12px; transition: transform .3s var(--ease-out);
+}
+.address-top::after { left: 19px; right: 19px; bottom: -9px; z-index: -2; background: #efeae2; }
+.address-top:hover { transform: translateY(-2px); border-color: #ddd5ca; box-shadow: 0 6px 16px rgba(48, 34, 20, .07); }
+.address-top:hover::before { transform: translateY(2px); }
+.address-top:hover::after { transform: translateY(4px); }
+.address-top .info-icon { background: var(--orange-soft); }
+.address-chevron { flex: 0 0 18px; height: 18px; color: var(--muted); }
+.address-chevron svg { width: 18px; height: 18px; }
+
+.address-panel {
+  position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; padding: 16px 14px 12px; background: var(--card);
+  opacity: 0; visibility: hidden; transform: translateY(14px);
+  transition: opacity .22s ease, transform .4s var(--ease-out), visibility 0s .22s;
+}
+.address-panel.is-open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.address-head { display: flex; align-items: center; gap: 4px; padding: 0 4px 10px 6px; }
+.address-head h3 { flex: 1; font-family: var(--display); font-size: 17px; font-weight: 700; }
+.address-tool { display: grid; place-items: center; width: 30px; height: 30px; color: var(--muted); background: transparent; border: 0; border-radius: 9px; cursor: pointer; transition: background .2s ease, color .2s ease; }
+.address-tool:not(:disabled):hover { color: var(--ink); background: #f1efeb; }
+.address-tool:disabled { cursor: wait; }
+.address-tool svg { width: 17px; height: 17px; }
+.address-tool.is-spinning svg { animation: spin .9s linear infinite; }
+.address-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 4px; overflow-y: auto; scrollbar-color: auto; }
+.address-list::-webkit-scrollbar { width: 5px; }
+.address-list::-webkit-scrollbar-thumb { background: #ddd6cc; border-radius: 5px; }
+.address-card {
+  flex-shrink: 0; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; color: var(--ink); text-align: left;
+  background: #fbf9f6; border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+  transition: border-color .2s ease, background .2s ease, transform .25s var(--ease-out);
+}
+.address-card:not(:disabled):hover { background: #fff; border-color: #ddd5ca; transform: translateY(-1px); }
+.address-card:disabled { cursor: wait; }
+.address-card-copy { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+.address-card-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.address-card-place { display: flex; align-items: center; gap: 7px; }
+.address-card-place strong { overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--ink); }
+.address-card-place i { flex-shrink: 0; padding: 0 6px; font-size: 11px; font-style: normal; line-height: 17px; color: var(--orange-text); background: var(--orange-soft); border-radius: 6px; }
+.address-card small { font-size: 11.5px; color: var(--muted); }
+.address-card-mark { flex: 0 0 22px; height: 22px; display: grid; place-items: center; border: 1.5px solid #dcd5cb; border-radius: 50%; }
+.address-card-mark svg { width: 13px; height: 13px; color: #fff; opacity: 0; transform: scale(.4); transition: opacity .2s ease, transform .4s var(--spring); }
+.address-card-mark svg path { stroke-width: 2.6; }
+.address-card.is-chosen { background: #fff8f3; border-color: #ffb893; }
+.address-card.is-chosen .address-card-mark { background: var(--orange); border-color: var(--orange); }
+.address-card.is-chosen .address-card-mark svg { opacity: 1; transform: none; }
+.address-card.is-busy .address-card-mark { background: none; border-color: var(--orange); border-right-color: transparent; animation: spin .7s linear infinite; }
+.address-card.is-busy .address-card-mark svg { opacity: 0; }
+.address-card.is-blank { height: 76px; cursor: default; background: linear-gradient(100deg, #f6f3ee 35%, #fcfaf7 50%, #f6f3ee 65%) 0 0 / 300% 100%; animation: address-wait 1.5s linear infinite; }
+@keyframes address-wait { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.address-note { min-height: 17px; padding: 9px 6px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.address-note:empty { padding-top: 0; }
 
 .open-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: auto 0; padding: 8px 0 14px; }
 .btn {

@@ -46,6 +46,9 @@ type targetInfo struct {
 	// Dialog holds the text of the dialog or panel the control belongs to, which
 	// is where a bare "确定" says what it agrees to.
 	Dialog string `json:"dialog"`
+	// Form holds the text of the smallest block that has the control and a text
+	// box in it.
+	Form string `json:"form"`
 	// Control is true for elements that are buttons or links in their own right.
 	Control bool `json:"control"`
 	// SubmitVisible is true when a submit-order or pay button is on the page.
@@ -99,6 +102,10 @@ var (
 	safeCheckoutRE     = regexpCompile(`备注|口味|忌口|餐具|红包|优惠|代金券|抵用券|送达时间|配送时间|预约|尽快送达|立即送出|地址|发票|号码保护|无接触|放门口|展开|收起|查看更多|选规格|加入购物车|去结算|去凑单|购物车|搜索|^(返回|关闭|取消|完成|\+|-|不需要|需要|今天|明天)$|^\d{1,2}[:：]\d{2}`)
 	safeCheckoutIconRE = regexpCompile(`plus|(^|[^a-z])add|minus|reduce|stepper|increase|decrease|close|back|search`)
 	unsafeCheckoutRE   = regexpCompile(`开通|会员|续费|购买|免密|代扣|扣款|分期|花呗|白条|同意|协议|支付|付款|提交|下单|买单|结账|结帐|删除|新增|编辑|登录`)
+
+	// A note for the shop is confirmed in a small form of its own.
+	noteFormRE    = regexpCompile(`备注|口味|忌口|偏好`)
+	noteConfirmRE = regexpCompile(`^(确定|确认|保存|提交备注|保存备注|确认备注)$`)
 
 	sensitiveFieldRE = regexpCompile(`密码|验证码|校验码|动态码|短信码|银行卡|信用卡|储蓄卡|卡号|cvv|cvc|身份证|证件号|支付信息|安全码|有效期|手机号|手机号码|联系电话|登录账号`)
 	sensitiveAttrRE  = regexpCompile(`passw(or)?d|passcode|\bpwd\b|paypwd|captcha|(sms|verify|verification|check|auth)[-_]?code|\botp\b|one-time-code|cc-(number|csc|exp|name)|(card|bank)[-_]?(no|num|number)|id[-_]?card|cvv|cvc|tel-national|\b(mobile|phone|username)\b`)
@@ -249,6 +256,9 @@ func guardClick(pageKind string, info *targetInfo) error {
 		return nil
 	}
 	compact := compactText(label)
+	if noteConfirmRE.MatchString(compact) && isNoteForm(info.Form) {
+		return nil
+	}
 	safe := utf8.RuneCountInString(compact) <= 60 && safeCheckoutRE.MatchString(compact) && !unsafeCheckoutRE.MatchString(compact)
 	if unlabelled {
 		safe = safeCheckoutIconRE.MatchString(info.Class)
@@ -257,6 +267,14 @@ func guardClick(pageKind string, info *targetInfo) error {
 		return &ActionError{Code: "human_confirmation_required", Message: "当前页面可以直接提交订单或付款，程序只允许点击备注、餐具、优惠、地址、送达时间、返回等明确安全的控件。这一步请用户在可见浏览器中亲自操作。"}
 	}
 	return nil
+}
+
+// isNoteForm reports whether a form is only about a note for the shop. Any
+// mention of ordering or paying makes it something else.
+func isNoteForm(form string) bool {
+	compact := compactText(form)
+	return compact != "" && utf8.RuneCountInString(compact) <= 400 && noteFormRE.MatchString(compact) &&
+		!unsafeCheckoutRE.MatchString(strings.ReplaceAll(compact, "提交备注", "")) && !riskyQuestionRE.MatchString(compact)
 }
 
 // isSensitiveField reports whether a text box asks for credentials or payment
@@ -313,6 +331,14 @@ const targetInfoJS = `
     if(said.length>dialog.length) dialog=said;
   }
 
+  // The smallest block around the control that also has a text box in it.
+  var form='';
+  for(var f=elemeParent(el);f && f!==document.body && f!==document.documentElement;f=elemeParent(f)){
+    var boxes=[]; elemeAll(f,boxes);
+    boxes=boxes.filter(function(n){ return (n.tagName==='TEXTAREA' || n.tagName==='INPUT' || n.isContentEditable) && elemeVisible(n); });
+    if(boxes.length){ form=boxes.map(function(n){ return elemeAttr(n,'placeholder'); }).join(' ')+' '+elemeSquash(elemeTextOf(f)); break; }
+  }
+
   var submitRE=new RegExp(SUBMIT), submitVisible=false, all=[];
   elemeAll(document,all);
   for(var i=0;i<all.length && !submitVisible;i++){
@@ -350,7 +376,7 @@ const targetInfoJS = `
     disabled:!!el.disabled || el.getAttribute('aria-disabled')==='true' || !!(cs && cs.pointerEvents==='none'),
     x:x, y:y, width:r.width, height:r.height,
     hit:where, hitLabel:hitWords.slice(0,2000), hitClass:hit ? elemeAttr(hit,'class') : '',
-    around:around, dialog:dialog, control:/^(BUTTON|A|INPUT|TEXTAREA|SELECT|.+-(BUTTON|BTN))$/i.test(el.tagName) || /^(button|link|tab|menuitem|option|radio|switch)$/.test(elemeAttr(el,'role')),
+    around:around, dialog:dialog, form:form.slice(0,2000), control:/^(BUTTON|A|INPUT|TEXTAREA|SELECT|.+-(BUTTON|BTN))$/i.test(el.tagName) || /^(button|link|tab|menuitem|option|radio|switch)$/.test(elemeAttr(el,'role')),
     submitVisible:submitVisible, fieldText:fieldText.join(' '), fieldAttrs:fieldAttrs.join(' ')
   });
 `

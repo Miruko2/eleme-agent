@@ -15,9 +15,9 @@ import (
 )
 
 // SavedAddress is deliberately small: the local preference remembers which
-// official saved address the user chose, not a copy of their phone number,
-// coordinates, or full delivery address. The opaque ID is derived from the
-// official card's visible fields and is only meaningful on this machine.
+// official saved address was used last, not a copy of the phone number,
+// coordinates, or door number. The opaque ID is derived from the official
+// card's visible fields and is only meaningful on this machine.
 type SavedAddress struct {
 	ID      string `json:"address_id"`
 	Title   string `json:"title"`
@@ -28,10 +28,11 @@ type SavedAddress struct {
 
 type AddressPreferences struct {
 	Version    int           `json:"version"`
-	Default    *SavedAddress `json:"default_address,omitempty"`
-	AlertM     int           `json:"alert_within_m,omitempty"` // notify when the rider is this close; 0 is off
-	WindowMode string        `json:"window_mode,omitempty"`    // "dashboard" or "island"
-	IslandDock string        `json:"island_dock,omitempty"`    // "left" or "right" when the island stands at an edge
+	Default    *SavedAddress `json:"default_address,omitempty"` // the address that was used last
+	Applied    string        `json:"applied_address,omitempty"` // ID of the one last selected on the official page
+	AlertM     int           `json:"alert_within_m,omitempty"`  // notify when the rider is this close; 0 is off
+	WindowMode string        `json:"window_mode,omitempty"`     // "dashboard" or "island"
+	IslandDock string        `json:"island_dock,omitempty"`     // "left" or "right" when the island stands at an edge
 	UpdatedAt  string        `json:"updated_at,omitempty"`
 }
 
@@ -96,10 +97,18 @@ func (s *PreferencesStore) write(prefs *AddressPreferences) error {
 	return nil
 }
 
-func (s *PreferencesStore) SaveDefault(address SavedAddress) (*AddressPreferences, error) {
+// SaveDefault remembers the address that was used last. applied tells whether it
+// is also selected on the official page already.
+func (s *PreferencesStore) SaveDefault(address SavedAddress, applied bool) (*AddressPreferences, error) {
 	prefs, err := s.Load()
 	if err != nil {
 		return nil, err
+	}
+	if address.Alias == "" && prefs.Default != nil && prefs.Default.ID == address.ID {
+		address.Alias = prefs.Default.Alias
+	}
+	if applied {
+		prefs.Applied = address.ID
 	}
 	address.Title = truncateRunes(strings.TrimSpace(address.Title), 80)
 	address.Alias = truncateRunes(strings.TrimSpace(address.Alias), 32)
@@ -158,7 +167,7 @@ func (s *PreferencesStore) ClearDefault() error {
 	if prefs.Default == nil {
 		return nil
 	}
-	prefs.Default = nil
+	prefs.Default, prefs.Applied = nil, ""
 	prefs.UpdatedAt = nowRFC3339()
 	return s.write(prefs)
 }
@@ -200,6 +209,16 @@ type AddressOption struct {
 	raw      string
 }
 
+// saved is what this machine remembers of an address. The official title ends in
+// the door number, which is left out.
+func (o AddressOption) saved(alias string) SavedAddress {
+	title := o.Title
+	if words := strings.Fields(title); len(words) > 0 {
+		title = words[0]
+	}
+	return SavedAddress{ID: o.ID, Title: title, Alias: strings.TrimSpace(alias), Tag: o.Tag}
+}
+
 // AddressList is returned by eleme_list_addresses.
 type AddressList struct {
 	Addresses             []AddressOption `json:"addresses"`
@@ -211,7 +230,6 @@ type AddressList struct {
 // AddressSelectionResult is returned after clicking an official saved address.
 type AddressSelectionResult struct {
 	Selected     AddressOption `json:"selected"`
-	Remembered   bool          `json:"remembered"`
 	SavedDefault *SavedAddress `json:"saved_default"`
 	Tracker      *Tracker      `json:"tracker,omitempty"`
 	Notice       string        `json:"notice,omitempty"`
@@ -336,6 +354,11 @@ func buildAddressOption(card rawAddressCard, index int) AddressOption {
 	key := strings.ToLower(strings.Join(strings.Fields(strings.Join(stable, "|")), ""))
 	sum := sha256.Sum256([]byte(key))
 	id := "addr_" + hex.EncodeToString(sum[:8])
+	// The user's own label for an address, such as 家, comes without a field name.
+	detail := strings.Join(lines, " ")
+	if card.Tag == "" && utf8.RuneCountInString(detail) <= 4 && !strings.ContainsFunc(detail, unicode.IsDigit) {
+		card.Tag, detail = detail, ""
+	}
 	return AddressOption{
 		ID:              id,
 		Index:           index,
@@ -343,7 +366,7 @@ func buildAddressOption(card rawAddressCard, index int) AddressOption {
 		Tag:             truncateRunes(card.Tag, 24),
 		RecipientMasked: maskName(card.Recipient),
 		PhoneMasked:     maskPhonePartial(card.Phone),
-		Detail:          truncateRunes(strings.Join(lines, " "), 180),
+		Detail:          truncateRunes(detail, 180),
 		position:        card.Position,
 		raw:             card.Raw,
 	}

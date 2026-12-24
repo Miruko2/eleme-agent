@@ -16,7 +16,7 @@ func TestPreferencesPersistAndForget(t *testing.T) {
 	if err != nil || empty.Default != nil {
 		t.Fatalf("fresh store should be empty: %+v err=%v", empty, err)
 	}
-	if _, err := store.SaveDefault(SavedAddress{ID: "addr_0123456789abcdef", Title: "示例花园", Alias: "家", Tag: "常用"}); err != nil {
+	if _, err := store.SaveDefault(SavedAddress{ID: "addr_0123456789abcdef", Title: "示例花园", Alias: "家", Tag: "常用"}, true); err != nil {
 		t.Fatal(err)
 	}
 	// A new store simulates restarting the desktop app / starting a new MCP process.
@@ -49,6 +49,20 @@ func TestPreferencesPersistAndForget(t *testing.T) {
 	result, err := manager.ForgetSavedAddress(context.Background())
 	if err != nil || result["cleared"] != false {
 		t.Fatalf("clearing an already empty preference should be harmless: %#v err=%v", result, err)
+	}
+}
+
+func TestAddressLabels(t *testing.T) {
+	for raw, want := range map[string][2]string{
+		"示例花园 3栋\n家\n林小满\n13800138000":       {"家", ""},
+		"示例花园 3栋\n5楼\n林小满\n13800138000":      {"", "5楼"},
+		"示例花园 3栋\n示例路旁边的门\n林小满\n13800138000": {"", "示例路旁边的门"},
+		"示例花园 3栋\n林小满\n13800138000":          {"", ""},
+	} {
+		option := buildAddressOption(rawAddressCard{Title: "示例花园 3栋", Recipient: "林小满", Phone: "13800138000", Raw: raw}, 1)
+		if got := [2]string{option.Tag, option.Detail}; got != want {
+			t.Errorf("%q: tag and detail = %q, want %q", raw, got, want)
+		}
 	}
 }
 

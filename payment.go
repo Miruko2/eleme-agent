@@ -132,6 +132,24 @@ func (b *BrowserManager) ShowWindow(focus bool) error {
 	})
 }
 
+// addressWarning is not empty when the checkout page does not mention the address
+// that the user chose.
+func (b *BrowserManager) addressWarning(checkout *Tracker) string {
+	saved := b.SavedAddressPreference()
+	if saved == nil || checkout.PageKind != "checkout" || strings.Contains(normalizeForCompare(checkout.PageText), normalizeForCompare(saved.Title)) {
+		return ""
+	}
+	return "结算页上没有看到用户选的收货地址“" + cleanSavedAlias(saved.Alias, saved.Title) + "”。请先核对这单送到哪里，和用户确认后再付款。"
+}
+
+// showLogin brings the window up, without the keyboard focus, when the agent
+// cannot go on before the user has signed in there.
+func (b *BrowserManager) showLogin(tracker *Tracker) {
+	if tracker.LoginRequired {
+		_ = b.ShowWindow(false)
+	}
+}
+
 // HandOverPayment shows the user the page on which they check the order and pay.
 func (b *BrowserManager) HandOverPayment(ctx context.Context) (*Tracker, error) {
 	tracker, err := b.TrackerExisting(ctx)
@@ -173,7 +191,13 @@ func (b *BrowserManager) OpenOrdersAfterPaying(ctx context.Context) error {
 	})
 }
 
-func isPaymentOpen(err error) bool {
+func isPaymentOpen(err error) bool { return errorCodeOf(err) == "payment_open" }
+
+// errorCodeOf is empty for errors that are no ActionError.
+func errorCodeOf(err error) string {
 	var actionErr *ActionError
-	return errors.As(err, &actionErr) && actionErr.Code == "payment_open"
+	if errors.As(err, &actionErr) {
+		return actionErr.Code
+	}
+	return ""
 }

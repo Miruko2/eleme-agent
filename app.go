@@ -48,6 +48,10 @@ type App struct {
 	island     islandState
 	grabbed    atomic.Bool
 
+	addressMu sync.Mutex
+	addresses []AddressOption // as last read; they are never written to disk
+	picking   atomic.Bool     // the browser is busy with the address page
+
 	payMu sync.Mutex
 	pay   payWatch
 
@@ -484,15 +488,30 @@ func (a *App) shutdown(_ context.Context) {
 }
 
 // OpenEleme starts or attaches to the dedicated visible Chrome profile and
-// opens the public Ele.me page. The user completes sign-in in that window.
+// opens the public Ele.me page, set to the address that was used last. The user
+// completes sign-in in that window.
 func (a *App) OpenEleme() (*Tracker, error) {
-	if err := a.browser.OpenEleme(a.ctx); err != nil {
-		return nil, err
-	}
-	return a.browser.Tracker(a.ctx)
+	a.bringBrowser()
+	return a.browser.OpenHome(a.ctx)
 }
 
+// bringBrowser shows the browser window to somebody who asked for it. It does so
+// before the page loads: right after the click Windows still lets this program
+// pass on the keyboard focus.
+func (a *App) bringBrowser() {
+	_ = a.browser.ensure(a.ctx) // the step that follows reports any problem
+	_ = a.browser.ShowWindow(true)
+}
+
+// OpenOrders is also the button for "I have paid". Then the dashboard shows the
+// order, and the browser may stay where it is.
 func (a *App) OpenOrders() (*Tracker, error) {
+	a.payMu.Lock()
+	paying := a.pay.paying
+	a.payMu.Unlock()
+	if !paying {
+		a.bringBrowser()
+	}
 	if err := a.browser.OpenOrdersAfterPaying(a.ctx); err != nil {
 		return nil, err
 	}
@@ -511,6 +530,92 @@ func (a *App) GetTracker() (*Tracker, error) {
 // ID. It is available before Chrome starts and never touches the network.
 func (a *App) GetSavedAddress() (*SavedAddress, error) {
 	return a.browser.SavedAddressPreference(), nil
+}
+
+// ListAddresses reads the official saved addresses for the dashboard. An order
+// that is being followed is opened again afterwards.
+func (a *App) ListAddresses() (*AddressList, error) {
+	a.picking.Store(true)
+	defer a.picking.Store(false)
+	state, err := a.browser.readPageStateRetry(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	kind, label := ClassifyPage(state.URL)
+	if isOrdering(kind) {
+		return nil, fmt.Errorf("独立浏览器正停在%s，读取地址会离开那里。请先点好这一单，或点“打开饿了么”回到首页再选", label)
+	}
+	list, err := a.browser.ListAddresses(a.ctx)
+	if errorCodeOf(err) == "login_required" {
+		_ = a.browser.ShowWindow(true)
+		return nil, errors.New("需要先登录。请在弹出的独立浏览器窗口里登录，然后回来重试")
+	}
+	if kind == "orders" || kind == "order_detail" {
+		if openErr := a.browser.OpenOrders(a.ctx); openErr == nil {
+			a.reopenOrder.Store(true)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.addressMu.Lock()
+	a.addresses = list.Addresses
+	a.addressMu.Unlock()
+	return list, nil
+}
+
+// isOrdering is true on pages that somebody is choosing or checking food on.
+func isOrdering(kind string) bool {
+	return kind == "search" || kind == "restaurant" || kind == "cart" || kind == "checkout"
+}
+
+// AddressChoice is what became of an address chosen on the dashboard.
+type AddressChoice struct {
+	Saved   *SavedAddress `json:"saved"`
+	Applied bool          `json:"applied"` // also selected on the official page
+	Notice  string        `json:"notice"`
+}
+
+// ChooseAddress makes a listed address the one that orders go to. It is selected
+// on the official page at once if that disturbs nothing, or else when the home
+// page is opened for the next order.
+func (a *App) ChooseAddress(addressID string) (*AddressChoice, error) {
+	a.addressMu.Lock()
+	index := slices.IndexFunc(a.addresses, func(option AddressOption) bool { return option.ID == addressID })
+	var chosen AddressOption
+	if index >= 0 {
+		chosen = a.addresses[index]
+	}
+	a.addressMu.Unlock()
+	if index < 0 {
+		return nil, errors.New("地址列表已经变了，请刷新后再选")
+	}
+	prefs, err := a.browser.prefs.SaveDefault(chosen.saved(""), false)
+	if err != nil {
+		return nil, err
+	}
+	choice := &AddressChoice{Saved: prefs.Default, Notice: "已记下，下次点单会送到这里"}
+
+	a.picking.Store(true)
+	defer a.picking.Store(false)
+	state, err := a.browser.readPageStateMode(a.ctx, false)
+	if err != nil {
+		if isPaymentOpen(err) {
+			choice.Notice = "已记下，下一单起使用；正在付款的这一单不变"
+		}
+		return choice, nil
+	}
+	switch kind, _ := ClassifyPage(state.URL); {
+	case isOrdering(kind):
+		choice.Notice = "已记下，下一单起使用。正在点的这一单要换地址，请告诉 Agent"
+	case kind == "home" || kind == "addresses":
+		if _, err := a.browser.SelectAddress(a.ctx, addressID, ""); err != nil {
+			choice.Notice = "已记下，但官方页面上还没换成功：" + err.Error()
+		} else {
+			choice.Applied, choice.Notice = true, "已在官方页面选好，之后点单都送到这里"
+		}
+	}
+	return choice, nil
 }
 
 // GetAlertDistance returns how close the rider must be, in metres, for the extra
@@ -633,15 +738,17 @@ func (a *App) StartMonitoring(intervalSeconds int) string {
 		launch := true
 		var focus orderFocus
 		for {
-			if a.reopenOrder.Swap(false) {
-				focus = orderFocus{}
-			}
-			tracker := a.pollTracker(ctx, launch, &focus)
-			launch = false
-			if ctx.Err() == nil {
-				a.alert(tracker)
-				a.notePayment(tracker)
-				runtime.EventsEmit(a.ctx, "eleme-tracker", tracker)
+			if !a.picking.Load() {
+				if a.reopenOrder.Swap(false) {
+					focus = orderFocus{}
+				}
+				tracker := a.pollTracker(ctx, launch, &focus)
+				launch = false
+				if ctx.Err() == nil && !a.picking.Load() {
+					a.alert(tracker)
+					a.notePayment(tracker)
+					runtime.EventsEmit(a.ctx, "eleme-tracker", tracker)
+				}
 			}
 			select {
 			case <-ctx.Done():

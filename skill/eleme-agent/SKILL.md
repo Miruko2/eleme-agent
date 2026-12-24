@@ -1,6 +1,6 @@
 ---
 name: eleme-agent
-description: Use when the user asks in Chinese or English to order takeout on Ele.me / 饿了么 / 淘宝闪购, search restaurants or dishes, add food to the cart, prepare checkout, choose or remember a saved delivery address, or watch live rider/delivery progress. Drives only the visible official H5 page through the local eleme-agent MCP server; never pays or logs in for the user.
+description: Use when the user asks in Chinese or English to order takeout on Ele.me / 饿了么 / 淘宝闪购, search restaurants or dishes, add food to the cart, prepare checkout, leave a note (备注) for the shop or rider, choose a saved delivery address, or watch live rider/delivery progress. Drives only the visible official H5 page through the local eleme-agent MCP server; never pays or logs in for the user.
 ---
 
 # 饿了么 Agent 操作规范
@@ -10,14 +10,14 @@ description: Use when the user asks in Chinese or English to order takeout on El
 ## 开始前
 
 - 需要本机已注册 MCP：命令为本机 `eleme-agent.exe` 的绝对路径（如 `C:\path\to\eleme-agent.exe`），参数 `["--mcp"]`。若当前会话看不到 `eleme_open` 等工具，请让用户按项目 README 注册并重启会话，不要改用别的渠道抓 Cookie 或调私有下单接口。
-- 用户要“帮我点外卖”时，先确认其想吃什么、口味/忌口、预算、数量，以及送到哪个已保存地址。不要猜过敏原、辣度或擅自加购。
+- 用户要“帮我点外卖”时，先确认其想吃什么、口味/忌口、预算、数量，收货地址默认用上次的，不用每次都问，但要告诉用户是哪一个。不要猜过敏原、辣度或擅自加购。
 - 整个流程中，**登录、验证码、支付密码、提交订单、付款只能由真人完成**。
 
 ## 工具速查
 
 | 目的 | 工具 | 关键点 |
 | --- | --- | --- |
-| 打开首页 / 订单 | `eleme_open` / `eleme_open_orders` | 返回当前追踪视图；自动拉起单实例桌面看板（`eleme_open_orders` 同时自动开启看板追踪） |
+| 打开首页 / 订单 | `eleme_open` / `eleme_open_orders` | `eleme_open` 会自动选好上次用的收货地址，每次点单都从它开始；返回当前追踪视图；自动拉起单实例桌面看板（`eleme_open_orders` 同时自动开启看板追踪） |
 | 请用户付款 | `eleme_hand_over_payment` | 结算页准备好后调用：把独立浏览器窗口浮到用户眼前，灵动岛出现「去付款」，并开启追踪。它不点击、不提交、不付款 |
 | 呼出看板 / 灵动岛 | `eleme_open_dashboard` | 打开或置前本地面板；传 `mode:"island"` 切为常驻置顶灵动岛，`mode:"dashboard"` 切完整看板，`auto_track:true` 同时开启实时追踪 |
 | 设置骑手距离提醒 | `eleme_set_alert_distance` | 例如传 `within_meters:500` 设置为 500 米内（含 500 米），保存到本机并同步桌面看板 |
@@ -27,52 +27,58 @@ description: Use when the user asks in Chinese or English to order takeout on El
 | 点击 | `eleme_click_element` | 只用最新 ref；敏感操作会拒绝 |
 | 返回 / 回首页 | `eleme_go_back` / `eleme_go_home` | 导航后重新观察 |
 | 列出官方地址 | `eleme_list_addresses` | 打开官方地址页；只读列表，不更改当前地址 |
-| 选择官方地址 | `eleme_select_address` | **更改配送目的地**；仅在用户明确授意时；`remember:true` 保存本机默认 |
-| 重新应用本机默认 | `eleme_apply_saved_address` | 用户说「用记住的/常送的地址」时；需已登录且官方地址仍存在 |
-| 忘记本机默认 | `eleme_forget_saved_address` | 只清本机记忆，不删官方地址 |
+| 选择官方地址 | `eleme_select_address` | **更改这单和以后的配送目的地**；仅在用户明确授意时 |
+| 换回上次用的地址 | `eleme_apply_saved_address` | 页面上的地址被改动后才需要，平时 `eleme_open` 会自动做 |
+| 忘记上次用的地址 | `eleme_forget_saved_address` | 只清本机记忆，不删官方地址 |
 | 追踪订单 | `eleme_track_order` | 读当前官方订单页，返回 stage、eta、rider 等 |
 | 打开进行中订单 | `eleme_open_active_order` | 仅当当前在订单列表时使用 |
 | 等骑手靠近 / 等送达 | `eleme_wait_until` | 首选；一次调用等到条件满足，`within_meters` 可选，返回 `{reason, status, eta, distance_m}` |
 | 汇报每一步变化 | `eleme_wait_for_update` | 带上次 `fingerprint`；返回 `{changed, tracker}` |
 
-## 选择与记住收货地址
+## 收货地址
 
-送达地址决定订单送到哪里，是会影响真实履约的设置。可以帮用户选和记住，但必须按用户意图，不得凭旧默认替别人下单或悄悄改地址。
+送达地址决定订单送到哪里。规则只有一条：**默认用上次用的那个，用户说要换才换。**“上次用的”指用户在桌面看板上选的，或上次通过你选的，以最近一次为准。
 
-1. **先理解意图**：
-   - 用户说「送到我记住的家 / 常送地址 / 上次那个地址」，且当前 `tracker.saved_address` 非空：可直接 `eleme_apply_saved_address`。这是用户明确要求使用已记默认。
-   - 用户说「送到家 / 公司 / XX 小区」但还没指定是哪一条：调用 `eleme_list_addresses`，从官方实际返回里匹配 `tag`、`title`、`detail`。只有唯一明确匹配时才可 `eleme_select_address`；多个相近/没有匹配/官方无此地址时先问用户，不猜。
-   - 用户没提地址且本机已有默认：不要以为一定还送那里；下单前可问「还是送到你记住的『家 · XX』吗？」
-2. **列出**：`eleme_list_addresses` 会导航独立浏览器到官方地址页，返回 `addresses[{address_id,index,title,tag,recipient_masked,phone_masked,detail,is_saved_default}]` 和 `saved_default`。先看 `login_required`，需要登录就请用户在独立窗口手动完成。`notice` 可能提示本机记住的地址已从官方列表消失。只使用这次返回的真实地址，不编造地址、不读其他来源。
-3. **选择**：`eleme_select_address({"address_id":"addr_…","remember":false})`。成功后检查返回的 `selected` 与 `tracker`，可简要向用户确认已选短标题与必要的地址末尾。不要复述完整手机号或无关门牌。
-4. **是否永久记住**：
-   - 用户说「记住 / 以后都送到这里 / 设为默认」，传 `remember:true`；可按用户称呼填 `alias`（如「家」「公司」）。成功后返回 `remembered:true`，本机 `%APPDATA%\ElemeAgent\preferences.json` 跨重启保存仅不透明 ID、短标题、别名/标签、时间。告诉用户「已选择并在这台电脑记住为默认收货地址」，而不是声称改了饿了么账号的默认设置。
-   - 用户只说「这单送到公司 / 临时改到某处」，用 `remember:false`，不要覆盖原有默认。
-   - 用户没明确授权保存时，不传 `remember:true`。
-5. **以后复用**：`eleme_apply_saved_address` 不需要地址 ID；它会重新打开官方地址页并点击匹配的已保存卡片，若官方地址已被删/编辑则返回 `saved_address_unavailable`，此时 `eleme_list_addresses` 请用户重选，不自动挑一个相似地址。偏好文件存在不代表已登录，`login_required` 仍请用户手动登录。
-6. **忘记**：用户要「忘掉默认地址」时用 `eleme_forget_saved_address`，说明只清除本机记忆，官方账号地址和当前页面选择不变。绝不调用页面编辑器删除官方地址。
-7. 程序只处理官方已保存地址的查看/选择；不创建、不编辑、不删除地址，不填新的姓名/手机号/门牌，不伪造定位坐标。用户要新增地址，请其在官方可见页面亲自完成。`saved_address:null` 只表示本机没记住。
+1. **默认**：`eleme_open` 会自动在官方页面选好上次用的地址，`notice` 里写着是哪一个、有没有选上。不用再问用户“还送到那里吗”，但在开始点单时说一声，例如「送到家 · 滨江花园」，用户不对可以马上改。`notice` 说没选上时，先解决地址再点单。
+2. **用户要换**：说「这次送公司 / 送到 XX 小区」时，调用 `eleme_list_addresses`，从官方实际返回里匹配 `tag`、`title`、`detail`。只有唯一明确匹配时才 `eleme_select_address`；多个相近、没有匹配时先问用户，不猜。选完它就成了“上次用的地址”，下一单也会默认送到那里，要告诉用户。用户给地址起了称呼（「家」「公司」）时，传 `alias`。
+3. **用户自己换**：桌面看板的地址卡片点开就能选。用户在看板上选过之后，以 `tracker.saved_address` 为准。如果当时正在点单，这一单不会自动换，`eleme_hand_over_payment` 会提醒结算页的地址对不上；核对后用 `eleme_select_address` 或 `eleme_apply_saved_address` 换好，再重新走到结算页。
+4. **列表**：返回 `addresses[{address_id,index,title,tag,recipient_masked,phone_masked,detail,is_saved_default}]`。先看 `login_required`，需要登录就请用户在独立窗口手动完成。只使用这次返回的真实地址，不编造、不读其他来源。
+5. **付款前必须核对**：在结算页读到的收货地址要念给用户听。同一个小区可能有几条不同门牌的地址，要核对到门牌；不要复述完整手机号。
+6. **地址失效**：`saved_address_unavailable` 表示上次用的地址被删或改过，重新列出请用户选，不自动挑一个相似的。
+7. **忘记**：用户要求时用 `eleme_forget_saved_address`，只清除本机记忆，官方账号里的地址不变。
+8. 程序不创建、不编辑、不删除官方地址，不填新的姓名、手机号、门牌，不伪造定位。用户要新增地址，请其在官方页面亲自完成。本机只保存不透明 ID、小区或楼名、别名、标签和时间，不保存门牌和电话。
 
 ## 帮用户选餐与加购
 
-1. 调用 `eleme_open`；若已在可用首页，可直接 `eleme_observe_page`。若返回 `page_kind: "login"` / `login_required: true`，或工具报 `login_required`：请用户到前台可见的独立浏览器窗口手动登录，告诉用户登录完成后回复你继续。**不要请求或读取密码/验证码，不要尝试自动登录。**
+1. 每次点单都先调用 `eleme_open`，它会选好上次用的收货地址，再 `eleme_observe_page`。若返回 `page_kind: "login"` / `login_required: true`，或工具报 `login_required`：请用户到前台可见的独立浏览器窗口手动登录，告诉用户登录完成后回复你继续。**不要请求或读取密码/验证码，不要尝试自动登录。**
 2. 按实际观察结果找搜索框或餐厅入口。需要输入时用 `eleme_type_text`，随后重新观察，再点击标有「搜索」的 ref。不要假设固定 ref 编号永远不变。
 3. 搜索/首页可能分页或虚拟列表。滚动后重新观察。只根据页面实际文字向用户报店名、评分、月售、预计时间、配送费、起送价、菜品和价格；没有显示的字段就说页面未显示。
 4. 进入用户选定的餐厅后，读菜单、规格、加料、价格、起送价、配送费、优惠和已选数量。遇到多个同名菜/规格不确定时问用户，不要随机点。
 5. 选规格、加购用 `eleme_click_element`。每次关键点击后重新 `eleme_observe_page`，核对购物车数量和所选规格；发现加错/数量不对，停下来向用户说明并按用户意愿处理。
 6. 用户明确要求“带到结算页”时，可点「去结算 / 去购物车」等普通入口，复述页面显示的商家、每项规格数量、打包费、配送费、优惠、预计送达时间和实付。若页面要求新增地址、绑卡、实名、开通免密支付等，交给用户操作。
-   复述完后调用 `eleme_hand_over_payment`，请用户在弹到最前面的窗口里核对并付款。之后**不要再碰浏览器**，等用户说付完。若用户说是在手机上付的，而浏览器还停在付款页，用 `eleme_open_orders` 并传 `user_paid:true` 看订单。
+   有备注要写的，按下面的「写备注」先写好。复述完后调用 `eleme_hand_over_payment`，请用户在弹到最前面的窗口里核对并付款。之后**不要再碰浏览器**，等用户说付完。若用户说是在手机上付的，而浏览器还停在付款页，用 `eleme_open_orders` 并传 `user_paid:true` 看订单。
+
+### 写备注
+
+用户说“备注……”“跟商家说……”“放门口”这类话时，在结算页写进「备注」：
+
+1. 能用规格表达的（辣度、冰量、糖度、加料）先选规格；规格里没有的才写备注。
+2. 观察结算页，点「备注」那一行，重新观察，用 `eleme_type_text` 写进备注框，再点「完成」或「确定」。`eleme_type_text` 会**替换**框里原有的文字，要保留的内容一起写进去。
+3. 只写用户要求的内容，照用户的意思写短、写清楚，例如「不要香菜，少放辣，放门口别按门铃」。不替用户加要求，不写手机号、姓名、门牌、验证码。
+4. 点完后重新观察，确认结算页的「备注」一行已显示这段文字，并在复述订单时念给用户。没显示就如实说没写上，请用户在窗口里自己填。
+5. 餐具份数在「餐具」里选，不写在备注里。用户提到过敏或忌口时照写，同时提醒：备注商家不一定看到，严重过敏请先联系商家确认。
+6. 下单之后页面不能再改备注；用户忘了说，请其自己联系商家或骑手。用户说“以后每次都备注……”，由你记住并在每次点单时写上，程序本身不保存备注。
 
 ### 硬性红线
 
 `eleme_click_element` 对以下按钮返回 `human_confirmation_required`：提交订单、提交并支付、立即支付、确认支付、去支付、立即/确认付款、立即/确认下单、确认收货、开通免密/自动扣款/会员/吃货卡、同意扣款、打赏、取消订单、催单、确认送达、申请退款/售后、删除订单、清空购物车、退出登录、注销、登录/授权登录、发/取验证码、联系商家/骑手、拨打、新增/编辑/删除收货地址、提交评价/投诉等；页面离开饿了么官方域名或进入支付/收银台页时，所有点击和输入都会被拒绝。
 
-- 在能提交订单的页面（结算页，或页面上有提交/支付按钮）只允许点备注、餐具、优惠、地址、送达时间、返回等明确安全的控件；其他控件同样返回 `human_confirmation_required`，包括「确定」这类含义不明的按钮。
+- 在能提交订单的页面（结算页，或页面上有提交/支付按钮）只允许点备注、餐具、优惠、地址、送达时间、返回等明确安全的控件；其他控件同样返回 `human_confirmation_required`，包括「确定」这类含义不明的按钮。唯一的例外是备注小窗自己的「确定 / 保存」。
 - 订单列表和订单详情页上，「确定」「好的」「取消」「退款」这类会改变订单、或替用户确认弹窗的按钮一律拒绝；其他页面上，弹窗内容涉及付款、开通、续费、退款、清空、删除时，它的「确定 / 同意 / 继续」也会拒绝。把弹窗内容告诉用户，由用户自己点。
 - 遇到拒绝立即停止这一步，告诉用户需要其亲自在独立浏览器核对并完成。
 - **不得**换另一个 ref、模拟键盘/脚本、调用页面 API 或绕道来达到被拦截的效果。
 - 不代填密码、验证码、银行卡、CVV、身份证、支付密码等；工具也会拒绝 `sensitive_input_blocked`。
-- 不要擅自替用户评价、投诉、领券、开通会员/免密、打赏、联系骑手，或在未获明确授权时更改配送目的地或记住新的默认地址。
+- 不要擅自替用户评价、投诉、领券、开通会员/免密、打赏、联系骑手，或在未获明确授权时更改配送目的地。
 
 ## 追踪外卖进度
 
@@ -119,11 +125,11 @@ description: Use when the user asks in Chinese or English to order takeout on El
 | `dialog_open` | 页面弹出需要选择的对话框；把内容告诉用户，请其在独立窗口处理 |
 | `page_timeout` | 页面没有及时响应；稍后重试一次，仍失败请用户查看窗口 |
 | `browser_closed` | 用户关掉了独立窗口；先问用户是否重新打开，再调用 `eleme_open_orders` 或 `eleme_open` |
-| `no_saved_address` | 本机没有记住默认地址；`eleme_list_addresses` 并请用户确认后再选择/保存 |
+| `no_saved_address` | 还没有用过的地址；`eleme_list_addresses` 并请用户说要送到哪里，也可以请用户在桌面看板上自己选 |
 | `saved_address_unavailable` / `address_not_found` | 官方地址被删或编辑；重新列出并请用户确认，不自动选相似项 |
 | `invalid_address_id` | 只用最新 `eleme_list_addresses` 返回的 `addr_` + 16 位十六进制 ID |
-| `address_page_unavailable` / `address_selection_unverified` / `address_click_failed` | 未验证成功就如实告知，不声称已改地址或已保存；让用户在可见官方页面手动操作或稍后重试 |
-| `login_required`（地址工具） | 请用户手动登录后重试；未登录时不保存新的默认偏好 |
+| `address_page_unavailable` / `address_selection_unverified` / `address_click_failed` | 未验证成功就如实告知，不声称已改地址；让用户在可见官方页面手动操作或稍后重试 |
+| `login_required`（地址工具） | 请用户手动登录后重试 |
 | `browser_error` | 可重新 `eleme_go_home` 或 `eleme_open` 一次；持续失败请告诉用户检查 Chrome/Edge、关闭旧独立窗口后从桌面程序重开，不要换工具抓接口 |
 
 ## 已验证与未验证

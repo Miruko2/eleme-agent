@@ -1,5 +1,122 @@
 export namespace main {
 	
+	export class SavedAddress {
+	    address_id: string;
+	    title: string;
+	    alias?: string;
+	    tag?: string;
+	    saved_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SavedAddress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.address_id = source["address_id"];
+	        this.title = source["title"];
+	        this.alias = source["alias"];
+	        this.tag = source["tag"];
+	        this.saved_at = source["saved_at"];
+	    }
+	}
+	export class AddressChoice {
+	    saved?: SavedAddress;
+	    applied: boolean;
+	    notice: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AddressChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.saved = this.convertValues(source["saved"], SavedAddress);
+	        this.applied = source["applied"];
+	        this.notice = source["notice"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AddressOption {
+	    address_id: string;
+	    index: number;
+	    title: string;
+	    tag?: string;
+	    recipient_masked?: string;
+	    phone_masked?: string;
+	    detail: string;
+	    is_saved_default: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AddressOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.address_id = source["address_id"];
+	        this.index = source["index"];
+	        this.title = source["title"];
+	        this.tag = source["tag"];
+	        this.recipient_masked = source["recipient_masked"];
+	        this.phone_masked = source["phone_masked"];
+	        this.detail = source["detail"];
+	        this.is_saved_default = source["is_saved_default"];
+	    }
+	}
+	export class AddressList {
+	    addresses: AddressOption[];
+	    saved_default?: SavedAddress;
+	    saved_default_available: boolean;
+	    notice?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AddressList(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.addresses = this.convertValues(source["addresses"], AddressOption);
+	        this.saved_default = this.convertValues(source["saved_default"], SavedAddress);
+	        this.saved_default_available = source["saved_default_available"];
+	        this.notice = source["notice"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class MonitoringState {
 	    active: boolean;
 	    interval: number;
@@ -48,26 +165,7 @@ export namespace main {
 	        this.highlights = source["highlights"];
 	    }
 	}
-	export class SavedAddress {
-	    address_id: string;
-	    title: string;
-	    alias?: string;
-	    tag?: string;
-	    saved_at: string;
 	
-	    static createFrom(source: any = {}) {
-	        return new SavedAddress(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.address_id = source["address_id"];
-	        this.title = source["title"];
-	        this.alias = source["alias"];
-	        this.tag = source["tag"];
-	        this.saved_at = source["saved_at"];
-	    }
-	}
 	export class Tracker {
 	    url: string;
 	    title: string;

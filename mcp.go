@@ -51,8 +51,7 @@ type waitUntilArgs struct {
 
 type selectAddressArgs struct {
 	AddressID string `json:"address_id" jsonschema:"opaque address_id from the latest eleme_list_addresses result, e.g. addr_0123456789abcdef"`
-	Alias     string `json:"alias,omitempty" jsonschema:"optional user-friendly label to remember, such as 家 or 公司; only used when remember=true"`
-	Remember  bool   `json:"remember" jsonschema:"set true only when the user wants this address remembered as the local default across restarts"`
+	Alias     string `json:"alias,omitempty" jsonschema:"optional label that the user calls this address by, such as 家 or 公司; kept when omitted"`
 }
 
 type dashboardArgs struct {
@@ -64,6 +63,13 @@ type alertDistanceArgs struct {
 	WithinMeters int `json:"within_meters" jsonschema:"0 disables the extra distance notification; otherwise notify when the rider is at or within this many metres, from 0 to 5000"`
 }
 
+// agentInstructions reaches every client that connects, also without the skill
+// file that says more.
+const agentInstructions = `Order takeout on the official Ele.me H5 page for the user. Logging in, submitting the order and paying are always done by the user.
+- Start every order with eleme_open. It selects the delivery address that was used last; tell the user which one it is instead of asking. Change it only when the user says so, with eleme_list_addresses and eleme_select_address. Before the user pays, compare the address on the checkout page down to the door number.
+- When the user wants something noted for the shop or the rider (少放辣, 不要香菜, 放门口), use a spec for it if the dish has one. Otherwise, on the checkout page, click 备注, observe, write it with eleme_type_text (which replaces the text in the box), click 完成 or 确定, and observe again that the checkout page shows it. Write only what the user asked for, briefly, and no phone number, name or address. If it does not appear, say so. A note cannot be changed after the order is placed.
+- Finish with eleme_hand_over_payment, then leave the browser alone until the user says they have paid.`
+
 func runMCP(noDashboard bool) error {
 	manager := NewBrowserManager()
 	defer manager.Close()
@@ -71,20 +77,18 @@ func runMCP(noDashboard bool) error {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "eleme-agent",
 		Version: version,
-	}, nil)
+	}, &mcp.ServerOptions{Instructions: agentInstructions})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_open",
-		Description: "Open the official Ele.me H5 home in a dedicated visible phone-shaped browser profile, and launch the local desktop dashboard (single-instance) if not already running. If login is required, ask the user to sign in manually in that window; never automate login, CAPTCHA, or payment. Returns the current tracker view including saved_address (this machine's remembered default, if any). Opening does not auto-change the delivery destination.",
+		Description: "Open the official Ele.me H5 home in a dedicated visible phone-shaped browser profile, and launch the local desktop dashboard (single-instance) if not already running. If login is required, ask the user to sign in manually in that window; never automate login, CAPTCHA, or payment. Call it at the start of every order: the official page forgets its address, so this also selects the delivery address that was used last (saved_address, chosen by the user on the dashboard or earlier through you). notice says whether that worked and which address it is; tell the user before ordering, and choose another one with eleme_select_address if they want it elsewhere.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
-		if err := manager.OpenEleme(ctx); err != nil {
-			return toolError(err), nil, nil
-		}
-		dashboard.Ensure(false)
-		tracker, err := manager.Tracker(ctx)
+		tracker, err := manager.OpenHome(ctx)
 		if err != nil {
 			return toolError(err), nil, nil
 		}
+		dashboard.Ensure(false)
+		manager.showLogin(tracker)
 		return textToolResult(tracker), nil, nil
 	})
 
@@ -104,6 +108,7 @@ func runMCP(noDashboard bool) error {
 		if err != nil {
 			return toolError(err), nil, nil
 		}
+		manager.showLogin(tracker)
 		return textToolResult(tracker), nil, nil
 	})
 
@@ -294,7 +299,7 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_click_element",
-		Description: "Click a visible element ref returned by the latest observation. Allowed for normal shopping: opening a restaurant, choosing specs, adding to cart, going to checkout, searching, switching tabs. Refuses submission/payment/cancel/refund/logout or other high-impact controls, and the yes button of dialogs about them, with code human_confirmation_required: the human must perform those in the visible browser. On a page that can place an order, only clearly harmless controls (notes, tableware, coupons, address, delivery time, back) are allowed. Refuses with code obscured when something covers the control. Never logs in for the user. Observe again after clicking.",
+		Description: "Click a visible element ref returned by the latest observation. Allowed for normal shopping: opening a restaurant, choosing specs, adding to cart, going to checkout, searching, switching tabs. Refuses submission/payment/cancel/refund/logout or other high-impact controls, and the yes button of dialogs about them, with code human_confirmation_required: the human must perform those in the visible browser. On a page that can place an order, only clearly harmless controls (notes and the confirm button of the note form, tableware, coupons, address, delivery time, back) are allowed. Refuses with code obscured when something covers the control. Never logs in for the user. Observe again after clicking.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args clickArgs) (*mcp.CallToolResult, any, error) {
 		message, err := manager.ClickRef(ctx, args.Ref)
 		if err != nil {
@@ -305,7 +310,7 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_hand_over_payment",
-		Description: "Call this once the checkout page is ready (address, items, coupon, tableware all set) and only the user's check and payment are left. Brings the dedicated browser window in front of the user's other windows without taking the keyboard focus, shows a 去付款 button on the desktop Dynamic Island, and starts live tracking so the desktop app notices the payment. It clicks nothing and never submits or pays. Afterwards tell the user the shop, items, address and total, ask them to pay in that window, and stop touching the browser until they say they have paid. Returns nothing_to_pay when the browser is not on a checkout or payment page.",
+		Description: "Call this once the checkout page is ready (address, items, coupon, note, tableware all set) and only the user's check and payment are left. Brings the dedicated browser window in front of the user's other windows without taking the keyboard focus, shows a 去付款 button on the desktop Dynamic Island, and starts live tracking so the desktop app notices the payment. It clicks nothing and never submits or pays. Afterwards tell the user the shop, items, address and total, ask them to pay in that window, and stop touching the browser until they say they have paid. Returns nothing_to_pay when the browser is not on a checkout or payment page.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
 		tracker, err := manager.HandOverPayment(ctx)
 		if tracker == nil {
@@ -316,12 +321,15 @@ func runMCP(noDashboard bool) error {
 		if err != nil {
 			message = "没能把独立浏览器窗口带到前面，请告诉用户从任务栏切换到它，核对后亲自付款。"
 		}
+		if warning := manager.addressWarning(tracker); warning != "" {
+			message = warning + message
+		}
 		return textToolResult(map[string]any{"ok": true, "page_kind": tracker.PageKind, "window_shown": err == nil, "island_shown": island == nil, "message": message}), nil, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_type_text",
-		Description: "Insert text into a visible textbox ref on a non-login page, e.g. a food search or cart note. Refuses password/verification/payment/card fields. Input text is literal; do not send credentials. After typing, observe again and click the search/submit control if needed.",
+		Description: "Insert text into a visible textbox ref on a non-login page, e.g. a food search or the note (备注) for the shop on the checkout page. Replaces what the box contains. Refuses password/verification/payment/card fields. Input text is literal; do not send credentials. After typing, observe again and click the search/submit control if needed.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args typeArgs) (*mcp.CallToolResult, any, error) {
 		message, err := manager.TypeRef(ctx, args.Ref, args.Text)
 		if err != nil {
@@ -343,12 +351,9 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_go_home",
-		Description: "Navigate the dedicated official Ele.me browser back to the takeout home page.",
+		Description: "Navigate the dedicated official Ele.me browser back to the takeout home page. Like eleme_open, it makes sure that the address used last is selected.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
-		if err := manager.OpenEleme(ctx); err != nil {
-			return toolError(err), nil, nil
-		}
-		tracker, err := manager.Tracker(ctx)
+		tracker, err := manager.OpenHome(ctx)
 		if err != nil {
 			return toolError(err), nil, nil
 		}
@@ -357,7 +362,7 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_list_addresses",
-		Description: "Open/read the official saved-address picker and list addresses rendered by Ele.me, with opaque address_id, title, optional tag, masked recipient/phone, full delivery detail, and whether one matches the locally remembered default. This navigates the dedicated browser to the address page but does not change the selected delivery destination, create/edit/delete addresses, or use private APIs. Requires manual login.",
+		Description: "Open/read the official saved-address picker and list addresses rendered by Ele.me, with opaque address_id, title, optional tag, masked recipient/phone, full delivery detail, and whether one is the address used last (is_saved_default). This navigates the dedicated browser to the address page but does not change the selected delivery destination, create/edit/delete addresses, or use private APIs. Requires manual login.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
 		list, err := manager.ListAddresses(ctx)
 		if err != nil {
@@ -368,9 +373,9 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_select_address",
-		Description: "Choose one official saved delivery address by address_id from eleme_list_addresses. This CHANGES where the next order would be delivered, so first confirm the user's intended address. With remember=true, also persists a small local preference (opaque ID + title + optional alias, no phone/full address copy) so eleme_apply_saved_address can restore it after restarts. Never creates, edits, deletes or invents addresses; requires manual login.",
+		Description: "Choose one official saved delivery address by address_id from eleme_list_addresses. This CHANGES where this and later orders are delivered, so only pick what the user clearly asked for. The address is remembered on this machine as the one used last (opaque ID, building name and optional alias; no phone or door number) and is selected automatically by eleme_open from then on. Never creates, edits, deletes or invents addresses; requires manual login.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args selectAddressArgs) (*mcp.CallToolResult, any, error) {
-		result, err := manager.SelectAddress(ctx, args.AddressID, args.Alias, args.Remember)
+		result, err := manager.SelectAddress(ctx, args.AddressID, args.Alias)
 		if err != nil {
 			return toolError(err), nil, nil
 		}
@@ -379,7 +384,7 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_apply_saved_address",
-		Description: "Re-select this machine's remembered default official delivery address, e.g. after a restart or when the user says to use their usual saved address. Only works while logged in and the address still exists; returns saved_address_unavailable if it was deleted or edited. Does not recreate addresses or bypass login.",
+		Description: "Select the address that was used last. eleme_open does this by itself, so it is only needed after the address was changed on the page. Only works while logged in and the address still exists; returns saved_address_unavailable if it was deleted or edited. Does not recreate addresses or bypass login.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
 		result, err := manager.ApplySavedAddress(ctx)
 		if err != nil {
@@ -390,7 +395,7 @@ func runMCP(noDashboard bool) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "eleme_forget_saved_address",
-		Description: "Forget only the locally remembered default address. Does not delete/modify any address in the Ele.me account or change the currently selected page address.",
+		Description: "Forget which address was used last on this machine. Does not delete/modify any address in the Ele.me account or change the currently selected page address.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyArgs) (*mcp.CallToolResult, any, error) {
 		result, err := manager.ForgetSavedAddress(ctx)
 		if err != nil {

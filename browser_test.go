@@ -320,7 +320,7 @@ func TestAddressesOnRenderedPage(t *testing.T) {
 	if len(several.Addresses) != 3 {
 		t.Fatalf("addresses = %+v", several.Addresses)
 	}
-	result, err := b.SelectAddress(context.Background(), several.Addresses[2].ID, "家", true)
+	result, err := b.SelectAddress(context.Background(), several.Addresses[2].ID, "家")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,6 +518,8 @@ func TestDashboardShowsLostConnection(t *testing.T) {
 		window.runtime={EventsOnMultiple:function(name,callback){ window.__events[name]=callback; if(name==='eleme-tracker') window.emitTracker=callback; return function(){}; }};
 		window.go={main:{App:{
 			GetMCPCommand:async function(){return '';}, GetSavedAddress:async function(){return {title:'示例花园',alias:'家'};},
+			ListAddresses:async function(){ if(window.offline) throw '需要先登录'; return {addresses:[{address_id:'a',title:'示例花园 3栋'},{address_id:'b',title:'<b>科技园</b> 5楼',tag:'公司'}]};},
+			ChooseAddress:async function(id){return {saved:{address_id:id,title:'科技园'},applied:true,notice:'已选好'};},
 			GetAlertDistance:async function(){return 0;}, GetMonitoringState:async function(){return {active:false,interval:5,note:'尚未开启'};},
 			GetWindowMode:async function(){return window.windowMode||'dashboard';},
 			SetWindowMode:async function(mode){window.windowMode=mode; return mode;},
@@ -582,6 +584,23 @@ func TestDashboardShowsLostConnection(t *testing.T) {
 	}
 	if got := text("savedAddressLabel"); !strings.Contains(got, "示例花园") {
 		t.Errorf("remembered address disappeared: %q", got)
+	}
+
+	// Choose another address from the pile of cards.
+	b.eval(t, "(window.offline=true,document.getElementById('savedAddressBox').click(),1)")
+	time.Sleep(150 * time.Millisecond)
+	if got := text("addressNote"); got != "需要先登录" {
+		t.Errorf("addresses that cannot be read: %q", got)
+	}
+	b.eval(t, "(window.offline=false,document.getElementById('addressRefreshBtn').click(),1)")
+	time.Sleep(150 * time.Millisecond)
+	if got := b.eval(t, "document.querySelectorAll('.address-card').length+document.querySelectorAll('.address-card strong')[1].textContent"); got != "2<b>科技园</b>" {
+		t.Errorf("address cards: %q", got)
+	}
+	b.eval(t, "(document.querySelector('[data-address=b]').click(),1)")
+	time.Sleep(1200 * time.Millisecond)
+	if got := text("savedAddressLabel") + b.eval(t, "document.getElementById('addressPanel').inert+document.querySelector('.is-chosen').dataset.address"); got != "科技园trueb" {
+		t.Errorf("after choosing an address: %q", got)
 	}
 
 	// Switch into the floating Dynamic Island capsule, expand it, and return.
@@ -850,7 +869,7 @@ func TestAddressesAreWaitedFor(t *testing.T) {
 		t.Fatalf("addresses that are drawn late: %+v err=%v", list, err)
 	}
 	open()
-	if _, err := b.SelectAddress(ctx, list.Addresses[1].ID, "", false); err != nil {
+	if _, err := b.SelectAddress(ctx, list.Addresses[1].ID, ""); err != nil {
 		t.Errorf("selecting an address that is drawn late: %v", err)
 	}
 

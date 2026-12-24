@@ -50,7 +50,7 @@ func TestOrderWatchReportsEachEventOnce(t *testing.T) {
 
 func TestDashboardNotifications(t *testing.T) {
 	prefs := NewPreferencesStore(filepath.Join(t.TempDir(), "preferences.json"))
-	if _, err := prefs.SaveDefault(SavedAddress{ID: "addr_0123456789abcdef", Title: "示例花园"}); err != nil {
+	if _, err := prefs.SaveDefault(SavedAddress{ID: "addr_0123456789abcdef", Title: "示例花园"}, true); err != nil {
 		t.Fatal(err)
 	}
 	var sent []string
