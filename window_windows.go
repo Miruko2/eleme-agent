@@ -186,3 +186,23 @@ func raiseBrowser(pid uint32, focus bool) bool {
 	}
 	return false
 }
+
+// waitForProcessExit blocks until pid exits (or timeout elapses) so a freshly
+// relaunched binary acquires the single-instance lock only after the replaced
+// process has finished shutting down.
+func waitForProcessExit(pid int, timeout time.Duration) {
+	if pid <= 0 {
+		return
+	}
+	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(handle)
+	ms := uint32(timeout / time.Millisecond)
+	if ms == 0 {
+		ms = 1
+	}
+	_, _ = windows.WaitForSingleObject(handle, ms)
+	time.Sleep(150 * time.Millisecond)
+}

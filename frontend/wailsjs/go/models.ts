@@ -228,6 +228,40 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class UpdateStatus {
+	    state: string;
+	    current_version: string;
+	    latest_version?: string;
+	    release_url?: string;
+	    notes?: string;
+	    available: boolean;
+	    can_auto_apply: boolean;
+	    progress?: number;
+	    downloaded?: number;
+	    total?: number;
+	    error?: string;
+	    manual?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.current_version = source["current_version"];
+	        this.latest_version = source["latest_version"];
+	        this.release_url = source["release_url"];
+	        this.notes = source["notes"];
+	        this.available = source["available"];
+	        this.can_auto_apply = source["can_auto_apply"];
+	        this.progress = source["progress"];
+	        this.downloaded = source["downloaded"];
+	        this.total = source["total"];
+	        this.error = source["error"];
+	        this.manual = source["manual"];
+	    }
+	}
 
 }
 

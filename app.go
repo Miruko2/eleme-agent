@@ -70,6 +70,8 @@ type App struct {
 	notifyInit sync.Once
 	notifyErr  error
 	notify     func(title, body string) error
+
+	updater *appUpdater
 }
 
 // alertProblem is shown on the dashboard and the island, because the failed
@@ -90,6 +92,11 @@ func NewApp() *App {
 		monitorNote:  "尚未开启",
 	}
 	a.notify = a.systemNotification
+	a.updater = newAppUpdater(version, func(status UpdateStatus) {
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "eleme-update", status)
+		}
+	})
 	if prefs, err := a.browser.prefs.Load(); err == nil {
 		a.alertM = prefs.AlertM
 		if prefs.IslandDock == edgeLeft || prefs.IslandDock == edgeRight {
@@ -115,6 +122,7 @@ func (a *App) domReady(ctx context.Context) {
 	} else {
 		a.emitWindowMode(mode)
 	}
+	go a.checkUpdateOnStartup(ctx)
 	if a.startPayment {
 		a.askPayment()
 		return
@@ -820,4 +828,75 @@ func (a *App) GetMCPCommand() string {
 		return "eleme-agent.exe --mcp"
 	}
 	return fmt.Sprintf("\"%s\" --mcp", exe)
+}
+
+func (a *App) checkUpdateOnStartup(ctx context.Context) {
+	if a.updater == nil {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(2 * time.Second):
+	}
+	_, _ = a.updater.Check(ctx, false)
+}
+
+// GetUpdateStatus returns the latest cached GitHub Release update status.
+func (a *App) GetUpdateStatus() UpdateStatus {
+	if a.updater == nil {
+		return UpdateStatus{State: "idle", CurrentVersion: normalizeVersionTag(version), ReleaseURL: defaultReleasesPageURL}
+	}
+	return a.updater.Status()
+}
+
+// CheckForUpdate manually checks GitHub Releases for a newer version.
+func (a *App) CheckForUpdate() UpdateStatus {
+	if a.updater == nil || a.ctx == nil {
+		return a.GetUpdateStatus()
+	}
+	status, _ := a.updater.Check(a.ctx, true)
+	return status
+}
+
+// ApplyUpdate downloads the latest verified release binary, replaces the
+// running executable safely, and restarts into the new version.
+func (a *App) ApplyUpdate() UpdateStatus {
+	if a.updater == nil || a.ctx == nil {
+		return a.GetUpdateStatus()
+	}
+	relaunchArgs := []string{dashboardFlagDashboard}
+	if a.isIslandMode() {
+		relaunchArgs[0] = dashboardFlagIsland
+	}
+	a.monitorMu.Lock()
+	tracking := a.monitorActive
+	a.monitorMu.Unlock()
+	if tracking {
+		relaunchArgs = append(relaunchArgs, dashboardFlagAutoTrack)
+	}
+	status, err := a.updater.Apply(a.ctx, relaunchArgs)
+	if err == nil && status.State == "restarting" {
+		ctx := a.ctx
+		go func() {
+			time.Sleep(180 * time.Millisecond)
+			runtime.Quit(ctx)
+		}()
+	}
+	return status
+}
+
+// OpenReleasesPage opens the official GitHub Releases page in the user's
+// default browser as a manual download fallback.
+func (a *App) OpenReleasesPage() {
+	if a.ctx == nil {
+		return
+	}
+	target := defaultReleasesPageURL
+	if a.updater != nil {
+		if candidate := a.updater.Status().ReleaseURL; isAllowedReleasePageURL(candidate) {
+			target = candidate
+		}
+	}
+	runtime.BrowserOpenURL(a.ctx, target)
 }

@@ -1,4 +1,6 @@
 import {
+  ApplyUpdate,
+  CheckForUpdate,
   ChooseAddress,
   CloseWindow,
   GetAlertDistance,
@@ -6,12 +8,14 @@ import {
   GetMonitoringState,
   GetSavedAddress,
   GetTracker,
+  GetUpdateStatus,
   GetWindowMode,
   IslandGrabbed,
   ListAddresses,
   MinimizeWindow,
   OpenEleme,
   OpenOrders,
+  OpenReleasesPage,
   SetAlertDistance,
   SetIslandVertical,
   SetWindowMode,
@@ -70,6 +74,7 @@ const ICONS = {
   tuck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M12 19V9.5M7.8 13.2L12 9l4.2 4.2"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1"/><path d="M19.5 3.5v4.2h-4.2"/></svg>',
   bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15.5H6l1.4-2.2V10a4.6 4.6 0 1 1 9.2 0v3.3z"/><path d="M10.2 18.2a2 2 0 0 0 3.6 0"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10.5M8 11.5l4 4 4-4"/><path d="M5 19h14"/></svg>',
 };
 
 const STAGE_ICONS = [
@@ -180,10 +185,37 @@ const demoApi = {
   async MinimizeWindow() {},
   async CloseWindow() {},
   async SetAlertDistance() {},
+  async GetUpdateStatus() {
+    return state.update;
+  },
+  async CheckForUpdate() {
+    applyUpdateStatus({state: 'checking', current_version: 'v0.4.2', manual: true});
+    await wait(500);
+    return applyUpdateStatus({
+      state: 'available',
+      current_version: 'v0.4.2',
+      latest_version: 'v0.4.3',
+      release_url: 'https://github.com/Miruko2/eleme-agent/releases',
+      notes: '演示模式：发现新版本，点击可预览下载与校验过程。',
+      available: true,
+      can_auto_apply: true,
+      manual: true,
+    });
+  },
+  async ApplyUpdate() {
+    for (const p of [18, 46, 78, 96]) {
+      applyUpdateStatus({...state.update, state: 'downloading', progress: p});
+      await wait(240);
+    }
+    applyUpdateStatus({...state.update, state: 'verifying', progress: 100});
+    await wait(400);
+    return applyUpdateStatus({...state.update, state: 'restarting', progress: 100});
+  },
+  async OpenReleasesPage() {},
 };
 
 const api = native
-  ? {ChooseAddress, CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetWindowMode, IslandGrabbed, ListAddresses, MinimizeWindow, OpenEleme, OpenOrders, SetAlertDistance, SetIslandVertical, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
+  ? {ApplyUpdate, CheckForUpdate, ChooseAddress, CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetUpdateStatus, GetWindowMode, IslandGrabbed, ListAddresses, MinimizeWindow, OpenEleme, OpenOrders, OpenReleasesPage, SetAlertDistance, SetIslandVertical, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
   : demoApi;
 
 const state = {
@@ -206,6 +238,7 @@ const state = {
   addressBusy: '', // 'list', or the id of the address being chosen
   addressNote: '',
   monitorNote: native ? '尚未开启' : '实时追踪已开启 · 每 5 秒读取一次',
+  update: {state: 'idle', current_version: 'v0.4.2'},
 };
 
 state.demoTracker = {
@@ -222,6 +255,17 @@ const demoUnread = urlParams.get('demo') === 'unread';
 if (demoUnread) Object.assign(state.demoTracker, {order: null, notice: '官方页面显示的状态是“示例状态”，程序还不认识这个状态。请以官方页面为准。'});
 const demoPay = urlParams.get('demo') === 'pay';
 if (demoPay) Object.assign(state.demoTracker, {order: null, pay_ready: true, page_kind: 'checkout', page_label: '结算页'});
+if (!native && urlParams.get('demo') === 'update') {
+  state.update = {
+    state: 'available',
+    current_version: 'v0.4.2',
+    latest_version: 'v0.4.3',
+    release_url: 'https://github.com/Miruko2/eleme-agent/releases',
+    notes: '优化骑手状态解析与灵动岛动画体验',
+    available: true,
+    can_auto_apply: true,
+  };
+}
 if (!native) state.tracker = state.demoTracker;
 
 const app = document.querySelector('#app');
@@ -234,7 +278,14 @@ app.innerHTML = `
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">${APP_ICON}</div>
           <div class="brand-copy">
-            <div class="brand-line"><h1>饿了么 Agent</h1><span class="version-tag">v0.4.1</span></div>
+            <div class="brand-line">
+              <h1>饿了么 Agent</h1>
+              <div class="version-wrap">
+                <button class="version-tag" id="versionTag" type="button" title="点击检查新版本">v0.4.2</button>
+                <button class="update-pill" id="updateBtn" type="button" hidden></button>
+                <button class="update-fallback" id="updateReleaseBtn" type="button" hidden>打开发布页</button>
+              </div>
+            </div>
             <p>帮你找店、选餐、加购，也替你盯着那顿饭什么时候到。</p>
           </div>
         </div>
@@ -1024,12 +1075,149 @@ async function switchWindowMode(mode, change = () => api.SetWindowMode(mode)) {
   }
 }
 
+let updateHideTimer = null;
+
+function applyUpdateStatus(info) {
+  if (!info) return state.update;
+  state.update = {...state.update, ...info};
+  if (updateHideTimer) {
+    clearTimeout(updateHideTimer);
+    updateHideTimer = null;
+  }
+  if (state.update.state === 'up_to_date') {
+    updateHideTimer = setTimeout(() => {
+      if (state.update.state === 'up_to_date') {
+        state.update = {...state.update, state: 'idle', manual: false};
+        renderUpdate();
+      }
+    }, 2600);
+  }
+  renderUpdate();
+  return state.update;
+}
+
+function renderUpdate() {
+  const info = state.update || {state: 'idle'};
+  const versionBtn = $('versionTag');
+  const pill = $('updateBtn');
+  const fallback = $('updateReleaseBtn');
+  const st = info.state || 'idle';
+  const active = st === 'checking' || st === 'downloading' || st === 'verifying' || st === 'applying' || st === 'restarting';
+
+  versionBtn.dataset.keepDisabled = active ? 'true' : '';
+  versionBtn.disabled = active;
+  if (info.current_version) versionBtn.textContent = info.current_version;
+
+  let showPill = false;
+  let showFallback = false;
+  let tone = '';
+  let text = '';
+  let title = '';
+  let progress = 0;
+
+  switch (st) {
+    case 'checking':
+      showPill = Boolean(info.manual);
+      tone = 'busy';
+      text = '检查更新中…';
+      break;
+    case 'up_to_date':
+      showPill = Boolean(info.manual);
+      tone = 'ok';
+      text = '已是最新';
+      break;
+    case 'available':
+      showPill = Boolean(info.available);
+      tone = 'available';
+      text = info.can_auto_apply ? `发现 ${info.latest_version} · 一键更新` : `发现 ${info.latest_version} · 去下载`;
+      title = [info.can_auto_apply ? '点击下载、SHA-256 校验并自动重启更新' : '点击打开 GitHub Releases 手动下载', info.notes].filter(Boolean).join('\n');
+      break;
+    case 'downloading':
+      showPill = true;
+      tone = 'downloading';
+      progress = Math.max(0, Math.min(100, Number(info.progress) || 0));
+      text = progress > 0 ? `下载中 ${progress}%` : '下载中…';
+      title = `正在下载 ${info.latest_version || '新版本'}`;
+      break;
+    case 'verifying':
+      showPill = true;
+      tone = 'busy';
+      text = '校验 SHA-256…';
+      break;
+    case 'applying':
+      showPill = true;
+      tone = 'busy';
+      text = '正在替换程序…';
+      break;
+    case 'restarting':
+      showPill = true;
+      tone = 'ok';
+      text = '更新完成，正在重启…';
+      break;
+    case 'error':
+      showPill = Boolean(info.manual || info.available);
+      showFallback = showPill;
+      tone = 'error';
+      text = info.available ? '更新失败 · 重试' : '检查失败 · 重试';
+      title = info.error || '更新失败，可重试或打开发布页';
+      break;
+  }
+
+  pill.hidden = !showPill;
+  fallback.hidden = !showFallback;
+  pill.dataset.tone = tone;
+  pill.style.setProperty('--progress', `${progress}%`);
+  pill.title = title;
+  pill.dataset.keepDisabled = active || st === 'up_to_date' ? 'true' : '';
+  pill.disabled = active || st === 'up_to_date';
+  if (showPill) {
+    const icon = st === 'available' ? ICONS.download : st === 'up_to_date' || st === 'restarting' ? ICONS.check : '';
+    setHTML(pill, `${icon}<span>${esc(text)}</span>`);
+  }
+}
+
+async function triggerUpdateCheck() {
+  const st = state.update?.state;
+  if (st === 'checking' || st === 'downloading' || st === 'verifying' || st === 'applying' || st === 'restarting') return;
+  if (typeof window.go?.main?.App?.CheckForUpdate === 'function' || !native) {
+    try {
+      const result = await api.CheckForUpdate();
+      if (result) applyUpdateStatus(result);
+    } catch (error) {
+      applyUpdateStatus({state: 'error', manual: true, error: error?.message || String(error)});
+    }
+  }
+}
+
+async function triggerUpdateAction() {
+  const info = state.update || {};
+  const st = info.state;
+  if (st === 'checking' || st === 'downloading' || st === 'verifying' || st === 'applying' || st === 'restarting' || st === 'up_to_date') return;
+  if (st === 'error' && !info.available) {
+    await triggerUpdateCheck();
+    return;
+  }
+  if (!info.can_auto_apply) {
+    api.OpenReleasesPage?.();
+    return;
+  }
+  if (typeof window.go?.main?.App?.ApplyUpdate === 'function' || !native) {
+    try {
+      const result = await api.ApplyUpdate();
+      if (result) applyUpdateStatus(result);
+    } catch (error) {
+      applyUpdateStatus({...info, state: 'error', manual: true, error: error?.message || String(error)});
+    }
+  }
+}
+
 function renderAll() {
   if (state.windowMode) document.body.dataset.windowMode = state.windowMode;
   renderTracker();
   renderAgent();
   renderSavedAddress();
   renderIsland();
+  renderUpdate();
 }
 
 async function withBusy(key, button, action) {
@@ -1138,6 +1326,9 @@ document.querySelectorAll('[data-pay]').forEach((button) => button.addEventListe
 $('openOrdersBtn').addEventListener('click', openOrders);
 $('monitorBtn').addEventListener('click', toggleMonitor);
 $('copyBtn').addEventListener('click', copyCommand);
+$('versionTag').addEventListener('click', triggerUpdateCheck);
+$('updateBtn').addEventListener('click', triggerUpdateAction);
+$('updateReleaseBtn').addEventListener('click', () => api.OpenReleasesPage?.());
 $('savedAddressBox').addEventListener('click', () => openAddresses(true));
 $('addressCloseBtn').addEventListener('click', () => openAddresses(false));
 $('addressRefreshBtn').addEventListener('click', readAddresses);
@@ -1241,6 +1432,14 @@ if (native) {
     requestedMode = mode;
     applyWindowMode(mode, dock);
   });
+  EventsOn('eleme-update', (info) => {
+    applyUpdateStatus(info);
+  });
+  if (typeof window.go?.main?.App?.GetUpdateStatus === 'function') {
+    api.GetUpdateStatus().then((info) => {
+      applyUpdateStatus(info);
+    }).catch(() => {});
+  }
   api.GetMCPCommand().then((command) => {
     state.mcpCommand = command || '';
     renderAgent();

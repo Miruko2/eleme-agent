@@ -521,6 +521,10 @@ func TestDashboardShowsLostConnection(t *testing.T) {
 			ListAddresses:async function(){ if(window.offline) throw '需要先登录'; return {addresses:[{address_id:'a',title:'示例花园 3栋'},{address_id:'b',title:'<b>科技园</b> 5楼',tag:'公司'}]};},
 			ChooseAddress:async function(id){return {saved:{address_id:id,title:'科技园'},applied:true,notice:'已选好'};},
 			GetAlertDistance:async function(){return 0;}, GetMonitoringState:async function(){return {active:false,interval:5,note:'尚未开启'};},
+			GetUpdateStatus:async function(){return {state:'idle',current_version:'v0.4.2'};},
+			CheckForUpdate:async function(){window.checkedUpdate=true; return {state:'up_to_date',current_version:'v0.4.2',manual:true};},
+			ApplyUpdate:async function(){window.appliedUpdate=true; return {state:'restarting',current_version:'v0.4.2',latest_version:'v0.4.3',available:true,can_auto_apply:true};},
+			OpenReleasesPage:async function(){window.openedReleases=true;},
 			GetWindowMode:async function(){return window.windowMode||'dashboard';},
 			SetWindowMode:async function(mode){window.windowMode=mode; return mode;},
 			MinimizeWindow:async function(){}, CloseWindow:async function(){},
@@ -626,6 +630,25 @@ func TestDashboardShowsLostConnection(t *testing.T) {
 	settles("document.body.dataset.windowMode+'|'+window.windowMode", "island-expanded|island-expanded")
 	b.eval(t, "(document.getElementById('islandExpandFullBtn').click(),1)")
 	settles("document.body.dataset.windowMode+'|'+window.windowMode", "dashboard|dashboard")
+
+	// Update pill stays hidden when idle, appears gently when a new version is
+	// available, and triggers ApplyUpdate on click.
+	if got := b.eval(t, "String(document.getElementById('updateBtn').hidden)"); got != "true" {
+		t.Errorf("idle update pill hidden = %q, want true", got)
+	}
+	b.eval(t, `(window.__events['eleme-update']({state:'available',current_version:'v0.4.2',latest_version:'v0.4.3',available:true,can_auto_apply:true,notes:'新版本'}),1)`)
+	if got := b.eval(t, "String(document.getElementById('updateBtn').hidden)+'|'+document.getElementById('updateBtn').textContent"); got != "false|发现 v0.4.3 · 一键更新" {
+		t.Errorf("available update pill = %q", got)
+	}
+	b.eval(t, "(document.getElementById('updateBtn').click(),1)")
+	time.Sleep(150 * time.Millisecond)
+	if got := b.eval(t, "String(Boolean(window.appliedUpdate))+'|'+document.getElementById('updateBtn').textContent"); got != "true|更新完成，正在重启…" {
+		t.Errorf("after clicking update = %q", got)
+	}
+	b.eval(t, `(window.__events['eleme-update']({state:'error',current_version:'v0.4.2',latest_version:'v0.4.3',available:true,can_auto_apply:true,manual:true,error:'网络超时'}),1)`)
+	if got := b.eval(t, "String(document.getElementById('updateReleaseBtn').hidden)"); got != "false" {
+		t.Errorf("error fallback release button hidden = %q, want false", got)
+	}
 }
 
 func TestObserveClearsStaleRefs(t *testing.T) {
