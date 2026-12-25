@@ -21,7 +21,7 @@ var assets embed.FS
 
 // version uses semantic-looking three-part numbers. User-facing tags are
 // v0.3.1, v0.3.2, …; keep frontend/src/main.js and wails.json in sync.
-const version = "0.4.2"
+const version = "0.4.3"
 
 func printCLI(value any, err error) {
 	if err != nil {

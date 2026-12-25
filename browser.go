@@ -502,6 +502,7 @@ func (b *BrowserManager) trackerFromState(state *rawPageState) *Tracker {
 		UpdatedAt:     nowRFC3339(),
 		PageLoadedAt:  time.Now().Add(-state.age()).Format(time.RFC3339),
 		SavedAddress:  b.SavedAddressPreference(),
+		OrderNote:     b.OrderNote(),
 	}
 	switch kind {
 	case "login":

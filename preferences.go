@@ -33,6 +33,7 @@ type AddressPreferences struct {
 	AlertM     int           `json:"alert_within_m,omitempty"`  // notify when the rider is this close; 0 is off
 	WindowMode string        `json:"window_mode,omitempty"`     // "dashboard" or "island"
 	IslandDock string        `json:"island_dock,omitempty"`     // "left" or "right" when the island stands at an edge
+	OrderNote  string        `json:"order_note,omitempty"`      // what the user wants written on their orders
 	UpdatedAt  string        `json:"updated_at,omitempty"`
 }
 
@@ -148,6 +149,16 @@ func (s *PreferencesStore) SaveIslandDock(edge string) error {
 		return err
 	}
 	prefs.IslandDock = edge
+	prefs.UpdatedAt = nowRFC3339()
+	return s.write(prefs)
+}
+
+func (s *PreferencesStore) SaveOrderNote(note string) error {
+	prefs, err := s.Load()
+	if err != nil {
+		return err
+	}
+	prefs.OrderNote = note
 	prefs.UpdatedAt = nowRFC3339()
 	return s.write(prefs)
 }

@@ -16,6 +16,8 @@ export function GetMCPCommand():Promise<string>;
 
 export function GetMonitoringState():Promise<main.MonitoringState>;
 
+export function GetOrderNote():Promise<string>;
+
 export function GetSavedAddress():Promise<main.SavedAddress>;
 
 export function GetSnapshot():Promise<main.Tracker>;
@@ -41,6 +43,8 @@ export function OpenReleasesPage():Promise<void>;
 export function SetAlertDistance(arg1:number):Promise<void>;
 
 export function SetIslandVertical(arg1:boolean):Promise<string>;
+
+export function SetOrderNote(arg1:string):Promise<string>;
 
 export function SetWindowMode(arg1:string):Promise<string>;
 

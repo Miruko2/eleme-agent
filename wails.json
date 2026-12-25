@@ -8,6 +8,6 @@
   "frontend:dev:serverUrl": "auto",
   "info": {
     "productName": "饿了么 Agent",
-    "productVersion": "0.4.2"
+    "productVersion": "0.4.3"
   }
 }

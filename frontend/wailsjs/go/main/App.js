@@ -30,6 +30,10 @@ export function GetMonitoringState() {
   return window['go']['main']['App']['GetMonitoringState']();
 }
 
+export function GetOrderNote() {
+  return window['go']['main']['App']['GetOrderNote']();
+}
+
 export function GetSavedAddress() {
   return window['go']['main']['App']['GetSavedAddress']();
 }
@@ -80,6 +84,10 @@ export function SetAlertDistance(arg1) {
 
 export function SetIslandVertical(arg1) {
   return window['go']['main']['App']['SetIslandVertical'](arg1);
+}
+
+export function SetOrderNote(arg1) {
+  return window['go']['main']['App']['SetOrderNote'](arg1);
 }
 
 export function SetWindowMode(arg1) {

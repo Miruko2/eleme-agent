@@ -184,6 +184,7 @@ export namespace main {
 	    pay_ready?: boolean;
 	    alert_problem?: string;
 	    saved_address?: SavedAddress;
+	    order_note?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Tracker(source);
@@ -208,6 +209,7 @@ export namespace main {
 	        this.pay_ready = source["pay_ready"];
 	        this.alert_problem = source["alert_problem"];
 	        this.saved_address = this.convertValues(source["saved_address"], SavedAddress);
+	        this.order_note = source["order_note"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

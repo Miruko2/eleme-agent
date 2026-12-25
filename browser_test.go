@@ -518,6 +518,8 @@ func TestDashboardShowsLostConnection(t *testing.T) {
 		window.runtime={EventsOnMultiple:function(name,callback){ window.__events[name]=callback; if(name==='eleme-tracker') window.emitTracker=callback; return function(){}; }};
 		window.go={main:{App:{
 			GetMCPCommand:async function(){return '';}, GetSavedAddress:async function(){return {title:'示例花园',alias:'家'};},
+			GetOrderNote:async function(){return '少冰';},
+			SetOrderNote:async function(note){ if(note.includes('138')) throw '备注里不要写手机号'; window.savedNote=note; return note; },
 			ListAddresses:async function(){ if(window.offline) throw '需要先登录'; return {addresses:[{address_id:'a',title:'示例花园 3栋'},{address_id:'b',title:'<b>科技园</b> 5楼',tag:'公司'}]};},
 			ChooseAddress:async function(id){return {saved:{address_id:id,title:'科技园'},applied:true,notice:'已选好'};},
 			GetAlertDistance:async function(){return 0;}, GetMonitoringState:async function(){return {active:false,interval:5,note:'尚未开启'};},
@@ -588,6 +590,34 @@ func TestDashboardShowsLostConnection(t *testing.T) {
 	}
 	if got := text("savedAddressLabel"); !strings.Contains(got, "示例花园") {
 		t.Errorf("remembered address disappeared: %q", got)
+	}
+
+	// Set the note that the agent writes on orders.
+	note := func() string {
+		return b.eval(t, "window.savedNote+'|'+Array.from(document.querySelectorAll('.note-chip.active'),(chip)=>chip.textContent).join()")
+	}
+	if got := b.eval(t, "document.getElementById('noteInput').value"); got != "少冰" {
+		t.Errorf("saved note on start = %q", got)
+	}
+	for _, step := range []struct{ chip, want string }{
+		{"放门口", "少冰，放门口|放门口,少冰"},
+		{"少冰", "放门口|放门口"},
+	} {
+		b.eval(t, "(document.querySelector('[data-note=\""+step.chip+"\"]').click(),1)")
+		time.Sleep(100 * time.Millisecond)
+		if got := note(); got != step.want {
+			t.Errorf("after tapping %s: %q, want %q", step.chip, got, step.want)
+		}
+	}
+	b.eval(t, "(document.getElementById('noteInput').value='打 13800138000',document.getElementById('noteInput').dispatchEvent(new Event('change')),1)")
+	time.Sleep(100 * time.Millisecond)
+	if got := text("noteStatus") + "|" + b.eval(t, "window.savedNote"); got != "没有保存：备注里不要写手机号|放门口" {
+		t.Errorf("refused note: %q", got)
+	}
+	b.eval(t, "(document.getElementById('noteClearBtn').click(),1)")
+	time.Sleep(100 * time.Millisecond)
+	if got := note(); got != "|" {
+		t.Errorf("after clearing: %q", got)
 	}
 
 	// Choose another address from the pile of cards.

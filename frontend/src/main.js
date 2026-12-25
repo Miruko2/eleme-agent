@@ -6,6 +6,7 @@ import {
   GetAlertDistance,
   GetMCPCommand,
   GetMonitoringState,
+  GetOrderNote,
   GetSavedAddress,
   GetTracker,
   GetUpdateStatus,
@@ -18,6 +19,7 @@ import {
   OpenReleasesPage,
   SetAlertDistance,
   SetIslandVertical,
+  SetOrderNote,
   SetWindowMode,
   ShowBrowser,
   StartMonitoring,
@@ -26,19 +28,15 @@ import {
 import {EventsOn} from '../wailsjs/runtime/runtime';
 import {animate, celebrate, ping, rollText, setHTML, setText, wait} from './motion.js';
 import APP_ICON from './assets/images/appicon.svg?raw';
-import {journeyStage, SCENE, SCOOTER, skyFor} from './scene.js';
+import {journeyStage, SCOOTER} from './scene.js';
 import './app.css';
 
 const native = Boolean(window.go?.main?.App);
 const ALERTS = [[0, '仅送达'], [1000, '1 公里内'], [500, '500 米内']];
 const STAGES = ['已下单', '商家接单', '骑手接单', '已取餐', '配送中', '已送达'];
 const SHORT_STAGES = ['下单', '商家', '骑手', '取餐', '配送', '送达'];
-const AGENT_PROMPTS = [
-  '帮我找附近评分高的麻辣烫',
-  '点两杯拿铁，备注少冰、放门口',
-  '骑手离我 500 米时叫我一声',
-  '外卖送到了直接提醒我',
-];
+// One tap adds or removes these. The agent writes the note on the checkout page.
+const NOTE_PHRASES = ['放门口', '放前台', '别按门铃', '少放辣', '不要香菜', '不要葱', '少冰'];
 // Matches the collapse transition in app.css: the window shrinks after it.
 const ISLAND_COLLAPSE_MS = 360;
 
@@ -185,16 +183,22 @@ const demoApi = {
   async MinimizeWindow() {},
   async CloseWindow() {},
   async SetAlertDistance() {},
+  async GetOrderNote() {
+    return state.note;
+  },
+  async SetOrderNote(note) {
+    return note.trim();
+  },
   async GetUpdateStatus() {
     return state.update;
   },
   async CheckForUpdate() {
-    applyUpdateStatus({state: 'checking', current_version: 'v0.4.2', manual: true});
+    applyUpdateStatus({state: 'checking', current_version: 'v0.4.3', manual: true});
     await wait(500);
     return applyUpdateStatus({
       state: 'available',
-      current_version: 'v0.4.2',
-      latest_version: 'v0.4.3',
+      current_version: 'v0.4.3',
+      latest_version: 'v0.4.4',
       release_url: 'https://github.com/Miruko2/eleme-agent/releases',
       notes: '演示模式：发现新版本，点击可预览下载与校验过程。',
       available: true,
@@ -215,7 +219,7 @@ const demoApi = {
 };
 
 const api = native
-  ? {ApplyUpdate, CheckForUpdate, ChooseAddress, CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetSavedAddress, GetTracker, GetUpdateStatus, GetWindowMode, IslandGrabbed, ListAddresses, MinimizeWindow, OpenEleme, OpenOrders, OpenReleasesPage, SetAlertDistance, SetIslandVertical, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
+  ? {ApplyUpdate, CheckForUpdate, ChooseAddress, CloseWindow, GetAlertDistance, GetMCPCommand, GetMonitoringState, GetOrderNote, GetSavedAddress, GetTracker, GetUpdateStatus, GetWindowMode, IslandGrabbed, ListAddresses, MinimizeWindow, OpenEleme, OpenOrders, OpenReleasesPage, SetAlertDistance, SetIslandVertical, SetOrderNote, SetWindowMode, ShowBrowser, StartMonitoring, StopMonitoring}
   : demoApi;
 
 const state = {
@@ -233,12 +237,14 @@ const state = {
   copied: false,
   busy: '',
   savedAddress: native ? null : demoAddress, // the one used last
+  note: native ? '' : '不要香菜，放门口', // as saved; the agent writes it on each order
+  noteError: '',
   addresses: null, // the official list, once it has been read
   addressOpen: false,
   addressBusy: '', // 'list', or the id of the address being chosen
   addressNote: '',
   monitorNote: native ? '尚未开启' : '实时追踪已开启 · 每 5 秒读取一次',
-  update: {state: 'idle', current_version: 'v0.4.2'},
+  update: {state: 'idle', current_version: 'v0.4.3'},
 };
 
 state.demoTracker = {
@@ -258,8 +264,8 @@ if (demoPay) Object.assign(state.demoTracker, {order: null, pay_ready: true, pag
 if (!native && urlParams.get('demo') === 'update') {
   state.update = {
     state: 'available',
-    current_version: 'v0.4.2',
-    latest_version: 'v0.4.3',
+    current_version: 'v0.4.3',
+    latest_version: 'v0.4.4',
     release_url: 'https://github.com/Miruko2/eleme-agent/releases',
     notes: '优化骑手状态解析与灵动岛动画体验',
     available: true,
@@ -277,20 +283,14 @@ app.innerHTML = `
       <header class="topbar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">${APP_ICON}</div>
-          <div class="brand-copy">
-            <div class="brand-line">
-              <h1>饿了么 Agent</h1>
-              <div class="version-wrap">
-                <button class="version-tag" id="versionTag" type="button" title="点击检查新版本">v0.4.2</button>
-                <button class="update-pill" id="updateBtn" type="button" hidden></button>
-                <button class="update-fallback" id="updateReleaseBtn" type="button" hidden>打开发布页</button>
-              </div>
-            </div>
-            <p>帮你找店、选餐、加购，也替你盯着那顿饭什么时候到。</p>
+          <h1>饿了么 Agent</h1>
+          <div class="version-wrap">
+            <button class="version-tag" id="versionTag" type="button" title="点击检查新版本">v0.4.3</button>
+            <button class="update-pill" id="updateBtn" type="button" hidden></button>
+            <button class="update-fallback" id="updateReleaseBtn" type="button" hidden>打开发布页</button>
           </div>
         </div>
         <div class="header-side">
-          <span class="header-fact">${ICONS.shield}<span>本机运行</span></span>
           <span class="header-fact"><i class="status-dot"></i><span>MCP 已就绪</span></span>
           <button class="island-switch" id="toIslandBtn" type="button" title="切换为常驻置顶的桌面悬浮灵动岛">${ICONS.island}<span>灵动岛</span></button>
           <div class="win-controls" aria-label="窗口控制">
@@ -302,24 +302,27 @@ app.innerHTML = `
 
       <div class="dashboard">
         <section class="tracking-card" id="trackingCard" aria-label="送餐进度">
-          <div class="status-top">
-            <span class="status-badge" id="statusBadge">进行中</span>
-            <span class="order-ref" id="orderRef"></span>
-            <span class="read-stamp"><svg class="read-ring" id="refreshOrb" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle class="read-arc" cx="8" cy="8" r="6" pathLength="1"/></svg><span id="updatedText">尚未读取页面</span></span>
-          </div>
-          <h2 id="statusTitle">等待你的下一餐</h2>
-          <p class="status-subtitle" id="statusSubtitle">打开饿了么，Agent 可以帮你找店、选餐、加购；下单后这里会持续刷新送餐进度。</p>
-
-          <div class="journey" id="journey">
-            ${SCENE}
-            <div class="stepper" id="stepper">
-              <div class="step-track"><i></i></div>
-              ${STAGES.map((label, index) => `<div class="step"><div class="step-node"><span class="step-icon">${STAGE_ICONS[index]}</span><span class="step-check">${ICONS.check}</span></div><div class="step-label">${label}</div></div>`).join('')}
+          <div class="hero">
+            <div class="status-top">
+              <span class="status-badge" id="statusBadge">进行中</span>
+              <span class="order-ref" id="orderRef"></span>
+              <span class="read-stamp"><svg class="read-ring" id="refreshOrb" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle class="read-arc" cx="8" cy="8" r="6" pathLength="1"/></svg><span id="updatedText">尚未读取页面</span></span>
             </div>
-          </div>
+            <h2 id="statusTitle">等待你的下一餐</h2>
+            <p class="status-subtitle" id="statusSubtitle">打开饿了么，Agent 可以帮你找店、选餐、加购；下单后这里会持续刷新送餐进度。</p>
 
-          <div class="metrics" id="metrics">
-            ${[0, 1, 2].map(() => '<div class="metric"><div class="metric-head"><span class="metric-icon"></span><span class="metric-label"></span></div><div class="metric-value"></div><div class="metric-caption"></div></div>').join('')}
+            <div class="metrics" id="metrics">
+              ${[0, 1, 2].map(() => '<div class="metric"><div class="metric-head"><span class="metric-icon"></span><span class="metric-label"></span></div><div class="metric-value"></div><div class="metric-caption"></div></div>').join('')}
+            </div>
+
+            <div class="journey" id="journey">
+              <div class="route-rider" aria-hidden="true">${SCOOTER}</div>
+              <div class="stepper" id="stepper">
+                <div class="step-track"><i></i></div>
+                ${STAGES.map((label, index) => `<div class="step"><div class="step-node"><span class="step-icon">${STAGE_ICONS[index]}</span><span class="step-check">${ICONS.check}</span></div><div class="step-label">${label}</div></div>`).join('')}
+              </div>
+              <div class="route-party" id="sceneParty" aria-hidden="true"></div>
+            </div>
           </div>
 
           <div class="updates-panel">
@@ -332,32 +335,13 @@ app.innerHTML = `
         </section>
 
         <aside class="side-column">
-          <section class="agent-card">
-            <h3>把点餐交给 Agent</h3>
-            <p>接上 MCP，然后像这样跟它说：</p>
-            <div class="agent-prompt"><span id="agentPrompt">${AGENT_PROMPTS[0]}</span></div>
-            <div class="mcp-box">
-              <div class="mcp-box-head"><span>MCP 启动命令</span><span>21 个工具</span></div>
-              <div class="mcp-command-row">
-                <code id="mcpCommand">eleme-agent.exe --mcp</code>
-                <button class="copy-btn" id="copyBtn" type="button" aria-label="复制 MCP 启动命令"><span class="copy-icon">${ICONS.copy}${ICONS.check}</span><span id="copyLabel">复制</span></button>
-              </div>
-            </div>
-          </section>
-
           <section class="control-card">
             <div class="control-head">
               <h3>浏览器与追踪</h3>
               <div class="monitor-state" id="monitorState"><i></i><span id="monitorStateText">未开启</span></div>
             </div>
 
-            <div class="info-row">
-              <span class="info-icon">${ICONS.eye}<i class="page-dot" id="pageDot"></i></span>
-              <div class="info-copy">
-                <strong id="pageLabel">尚未连接独立浏览器</strong>
-                <span id="pageUrl">点击“打开饿了么”开始</span>
-              </div>
-            </div>
+            <span class="field-label">收货地址</span>
             <button class="address-top" id="savedAddressBox" type="button" aria-expanded="false" aria-controls="addressPanel">
               <span class="info-icon">${ICONS.pin}</span>
               <span class="info-copy">
@@ -366,6 +350,13 @@ app.innerHTML = `
               </span>
               <span class="address-chevron">${ICONS.chevronDown}</span>
             </button>
+            <div class="info-row">
+              <span class="info-icon"><i class="page-dot" id="pageDot"></i></span>
+              <div class="info-copy">
+                <strong id="pageLabel">尚未连接独立浏览器</strong>
+                <span id="pageUrl">点击“打开饿了么”开始</span>
+              </div>
+            </div>
 
             <div class="open-actions">
               <button class="btn btn-primary" id="openHomeBtn" type="button">${ICONS.external}<span>打开饿了么</span></button>
@@ -388,17 +379,35 @@ app.innerHTML = `
               <button class="btn btn-track" id="monitorBtn" type="button">${ICONS.play}<span>开启实时追踪</span></button>
               <div class="monitor-note" id="monitorNote">${state.monitorNote}</div>
             </div>
+          </section>
 
-            <div class="address-panel" id="addressPanel" role="group" aria-label="选择收货地址" inert>
-              <div class="address-head">
-                <h3>送到哪里</h3>
-                <button class="address-tool" id="addressRefreshBtn" type="button" aria-label="重新读取地址" title="重新读取官方地址">${ICONS.refresh}</button>
-                <button class="address-tool" id="addressCloseBtn" type="button" aria-label="收起" title="收起">${ICONS.close}</button>
+          <section class="agent-card">
+            <div class="agent-head">
+              <h3 id="noteTitle">让 Agent 帮你备注</h3>
+              <button class="note-clear" id="noteClearBtn" type="button" hidden>清空</button>
+            </div>
+            <div class="note-chips" id="noteChips" role="group" aria-label="常用备注">
+              ${NOTE_PHRASES.map((phrase) => `<button type="button" class="note-chip" data-note="${phrase}">${phrase}</button>`).join('')}
+            </div>
+            <textarea class="note-input" id="noteInput" rows="2" maxlength="60" aria-labelledby="noteTitle" placeholder="其他要求，例如：米饭多一点"></textarea>
+            <p class="note-status" id="noteStatus" role="status"></p>
+            <div class="mcp-box">
+              <div class="mcp-head"><span>MCP 启动命令</span><span>21 个工具</span></div>
+              <div class="mcp-command-row">
+                <code id="mcpCommand">eleme-agent.exe --mcp</code>
+                <button class="copy-btn" id="copyBtn" type="button" aria-label="复制 MCP 启动命令"><span class="copy-icon">${ICONS.copy}${ICONS.check}</span><span id="copyLabel">复制</span></button>
               </div>
-              <div class="address-list" id="addressList"></div>
-              <p class="address-note" id="addressNote" role="status"></p>
             </div>
           </section>
+          <div class="address-panel" id="addressPanel" role="group" aria-label="选择收货地址" inert>
+            <div class="address-head">
+              <h3>送到哪里</h3>
+              <button class="address-tool" id="addressRefreshBtn" type="button" aria-label="重新读取地址" title="重新读取官方地址">${ICONS.refresh}</button>
+              <button class="address-tool" id="addressCloseBtn" type="button" aria-label="收起" title="收起">${ICONS.close}</button>
+            </div>
+            <div class="address-list" id="addressList"></div>
+            <p class="address-note" id="addressNote" role="status"></p>
+          </div>
         </aside>
       </div>
 
@@ -585,6 +594,9 @@ function renderMetrics(order, mode) {
     const value = el.querySelector('.metric-value');
     rollText(value, item.value);
     value.classList.toggle('is-long', Array.from(item.value).length > 7);
+    value.classList.toggle('is-text', /[^\x00-\x7f]/.test(item.value)); // Chinese reads larger than digits
+    if (item.avatar) value.dataset.avatar = item.avatar;
+    else delete value.dataset.avatar;
     const caption = el.querySelector('.metric-caption');
     caption.textContent = item.caption;
     caption.title = item.caption;
@@ -595,9 +607,7 @@ function renderJourney(order, mode) {
   const active = mode === 'order' ? order.stage : -1;
   const journey = $('journey');
   journey.style.setProperty('--at', String(journeyStage(active >= 0 ? order : null)));
-  journey.dataset.sky = ['day', 'dusk', 'night'].includes(urlParams.get('sky')) ? urlParams.get('sky') : skyFor();
   journey.classList.toggle('is-idle', active < 0);
-  journey.classList.toggle('is-cooking', active >= 1 && active <= 3);
   journey.classList.toggle('has-rider', active >= 2);
   journey.classList.toggle('is-riding', state.monitoring && !state.tracker?.stale && (active === 2 || active === 4));
   journey.classList.toggle('is-near', mode === 'order' && isNearby(order));
@@ -777,6 +787,44 @@ function renderAgent() {
   $('mcpCommand').title = state.mcpCommand || 'eleme-agent.exe --mcp';
   $('copyLabel').textContent = state.copied ? '已复制' : '复制';
   $('copyBtn').classList.toggle('copied', state.copied);
+}
+
+// The note is one line of phrases. The chips add and remove them; anything else
+// can be typed.
+const noteParts = (note) => note.split(/[，,、；;。\n]+/).map((part) => part.trim()).filter(Boolean);
+
+function renderNote() {
+  const draft = $('noteInput').value;
+  const parts = noteParts(draft);
+  document.querySelectorAll('[data-note]').forEach((chip) => markChip(chip, parts.includes(chip.dataset.note)));
+  $('noteClearBtn').hidden = !draft;
+  const status = $('noteStatus');
+  status.textContent = state.noteError
+    || (state.note ? '已记下，Agent 下单时写进结算页。清空前每单都带' : '点选或输入，Agent 下单时写进结算页');
+  status.classList.toggle('is-error', Boolean(state.noteError));
+}
+
+let noteSaving = Promise.resolve();
+
+// saveNote queues the writes, so that the last change is the one that stays.
+function saveNote(note) {
+  noteSaving = noteSaving.then(async () => {
+    try {
+      state.note = await api.SetOrderNote(note);
+      state.noteError = '';
+      if ($('noteInput').value === note) $('noteInput').value = state.note;
+    } catch (error) {
+      state.noteError = '没有保存：' + (error?.message || String(error));
+    }
+    renderNote();
+  });
+}
+
+function changeNote(note) {
+  $('noteInput').value = note;
+  state.noteError = '';
+  renderNote();
+  saveNote(note);
 }
 
 function renderSavedAddress() {
@@ -1216,6 +1264,7 @@ function renderAll() {
   renderTracker();
   renderAgent();
   renderSavedAddress();
+  renderNote();
   renderIsland();
   renderUpdate();
 }
@@ -1326,6 +1375,22 @@ document.querySelectorAll('[data-pay]').forEach((button) => button.addEventListe
 $('openOrdersBtn').addEventListener('click', openOrders);
 $('monitorBtn').addEventListener('click', toggleMonitor);
 $('copyBtn').addEventListener('click', copyCommand);
+$('noteChips').addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-note]');
+  if (!chip) return;
+  const phrase = chip.dataset.note;
+  const parts = noteParts($('noteInput').value);
+  changeNote((parts.includes(phrase) ? parts.filter((part) => part !== phrase) : [...parts, phrase]).join('，'));
+});
+$('noteClearBtn').addEventListener('click', () => changeNote(''));
+$('noteInput').addEventListener('input', () => { state.noteError = ''; renderNote(); });
+$('noteInput').addEventListener('change', (event) => saveNote(event.target.value));
+$('noteInput').addEventListener('keydown', (event) => {
+  // Enter that confirms Chinese input does not end the note.
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  event.target.blur();
+});
 $('versionTag').addEventListener('click', triggerUpdateCheck);
 $('updateBtn').addEventListener('click', triggerUpdateAction);
 $('updateReleaseBtn').addEventListener('click', () => api.OpenReleasesPage?.());
@@ -1460,6 +1525,11 @@ if (native) {
   } else {
     applyWindowMode('dashboard');
   }
+  api.GetOrderNote().then((note) => {
+    state.note = note || '';
+    $('noteInput').value = state.note;
+    renderNote();
+  }).catch(() => {});
   api.GetSavedAddress().then((address) => {
     state.savedAddress = address || null;
     renderSavedAddress();
@@ -1467,6 +1537,7 @@ if (native) {
 }
 
 if (!native) {
+  $('noteInput').value = state.note;
   state.mcpCommand = await api.GetMCPCommand();
   applyWindowMode(state.windowMode);
   applyTracker(state.demoTracker);
@@ -1482,13 +1553,5 @@ if (!native) {
 const segments = new ResizeObserver((entries) => entries.forEach((entry) => placeThumb(entry.target)));
 document.querySelectorAll('.segment').forEach((segment) => segments.observe(segment));
 
-let promptIndex = 0;
-setInterval(() => {
-  const prompt = $('agentPrompt');
-  if (state.windowMode !== 'dashboard' || document.hidden || prompt.parentElement.matches(':hover')) return;
-  promptIndex = (promptIndex + 1) % AGENT_PROMPTS.length;
-  prompt.renderedText ??= prompt.textContent;
-  setText(prompt, AGENT_PROMPTS[promptIndex]);
-}, 5000);
 
 renderAll();

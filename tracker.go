@@ -48,6 +48,7 @@ type Tracker struct {
 	PayReady      bool           `json:"pay_ready,omitempty"`     // it is the user's turn to check the order and pay
 	AlertProblem  string         `json:"alert_problem,omitempty"` // why the desktop app cannot send notifications
 	SavedAddress  *SavedAddress  `json:"saved_address"`
+	OrderNote     string         `json:"order_note,omitempty"` // what the user wants written on their orders
 }
 
 var stageLabels = []string{
