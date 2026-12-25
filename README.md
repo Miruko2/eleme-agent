@@ -1,5 +1,11 @@
 # 饿了么 Agent v0.4.2
 
+> [!TIP]
+> **最新版本 `v0.4.2` 亮点**：新增**一键安全自动更新**（SHA-256 校验，原地替换不中断 `--mcp`）、**竖排贴边 & 自动收起灵动岛**、**全新配送路线动效插画**、**结算页自动置前交接付款**、**看板直接选收货地址**与**下单备注**。
+> - **之前下载过旧版 `.exe` 的用户**：直接前往 **[Latest Release](https://github.com/Miruko2/eleme-agent/releases/latest)** 下载新版覆盖即可（登录态和默认地址保存在 `%APPDATA%\ElemeAgent`，升级不丢失）；升到 `v0.4.2` 后，后续版本可直接在顶栏一键更新。
+> - **通过 `git clone` 编译的用户**：在仓库目录执行 `git pull && wails build` 即可升级。
+> - **订阅后续版本 / 反馈问题**：点右上角 **Watch → Custom → Releases**，或前往置顶帖 **[#1 版本更新订阅 & 使用反馈](https://github.com/Miruko2/eleme-agent/issues/1)**。
+
 一个运行在 Windows 本机的「点外卖助手 + 实时送餐看板 + 桌面悬浮灵动岛」：
 
 - **桌面看板 & 悬浮灵动岛（单实例自动拉起）**：
