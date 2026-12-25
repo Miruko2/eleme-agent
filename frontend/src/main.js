@@ -234,7 +234,7 @@ app.innerHTML = `
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">${APP_ICON}</div>
           <div class="brand-copy">
-            <div class="brand-line"><h1>饿了么 Agent</h1><span class="version-tag">v0.4.0</span></div>
+            <div class="brand-line"><h1>饿了么 Agent</h1><span class="version-tag">v0.4.1</span></div>
             <p>帮你找店、选餐、加购，也替你盯着那顿饭什么时候到。</p>
           </div>
         </div>
