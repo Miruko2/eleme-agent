@@ -19,6 +19,8 @@
 - **备注**：点单时说一句「少放辣，放门口」，Agent 会写进结算页的备注。
 - **真人把关**：独立浏览器窗口由用户手动登录；Agent 可以帮你点到结算页，但**不会提交订单、付款、取消、退款、开通会员或打赏**，这些按钮会被程序拦截，需要你在可见浏览器里亲自完成。
 
+> **官网宣传页**：https://miruko2.github.io/eleme-agent/
+>
 > **下载即用**：前往 [GitHub Releases](https://github.com/Miruko2/eleme-agent/releases) 下载 `eleme-agent.exe`（Windows x64），双击即可运行，不需要安装 Go、Node 或 Python；需要本机安装 Chrome 或 Edge（或通过环境变量 `ELEME_AGENT_CHROME` 指定浏览器路径）。
 >
 > **免责声明**：本项目为非官方个人开源工具，与饿了么 / 淘宝闪购无任何关联。程序仅在本机操作可见的官方 H5 页面，不调用私有接口、不绕过登录或风控；请遵守相关平台服务条款，并在可见浏览器中亲自核对金额与支付。

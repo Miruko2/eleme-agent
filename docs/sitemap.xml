@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://miruko2.github.io/eleme-agent/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://miruko2.github.io/eleme-agent/og-cover.png</image:loc>
+      <image:title>饿了么 Agent — AI Agent 自动点外卖 MCP 工具与桌面悬浮灵动岛</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://miruko2.github.io/eleme-agent/preview.png</image:loc>
+      <image:title>饿了么 Agent 完整桌面实时送餐看板界面预览</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://miruko2.github.io/eleme-agent/island-preview.png</image:loc>
+      <image:title>饿了么 Agent Windows 桌面悬浮灵动岛预览</image:title>
+    </image:image>
+  </url>
+</urlset>

@@ -1,0 +1,21 @@
+{
+  "name": "饿了么 Agent",
+  "short_name": "饿了么 Agent",
+  "description": "本地运行的饿了么 MCP Agent 助手与 Windows 桌面悬浮灵动岛",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f2ee",
+  "theme_color": "#ff5d1f",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ]
+}

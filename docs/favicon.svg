@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs><linearGradient id="appicon-tile" x1=".1" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#ff9a45"/><stop offset=".5" stop-color="#ff6a22"/><stop offset="1" stop-color="#f1430b"/></linearGradient><linearGradient id="appicon-box" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffe9d8"/></linearGradient><linearGradient id="appicon-body" gradientUnits="userSpaceOnUse" x1="0" y1="400" x2="0" y2="772"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ffe9d8"/></linearGradient></defs>
+<rect class="tile" x="24" y="24" width="976" height="976" rx="226" fill="url(#appicon-tile)"/>
+<rect x="176" y="862" width="716" height="26" rx="13" fill="#b92c00" opacity=".28"/>
+<g class="ride-wheels"><circle cx="304" cy="752" r="112" fill="#1f2638"/><circle cx="304" cy="752" r="44" fill="#fff3e8"/><circle cx="760" cy="752" r="112" fill="#1f2638"/><circle cx="760" cy="752" r="44" fill="#fff3e8"/></g>
+<g class="ride">
+<path d="M684 344 L714 500" stroke="#1f2638" stroke-width="42" stroke-linecap="round"/>
+<path d="M124 744 C124 640 204 574 304 574 H500 C548 574 570 604 576 646 L581 682 H622 L652 440 C658 388 736 386 744 436 L770 592 C840 596 888 634 905 684 A21 21 0 0 1 865 698 C846 650 806 632 760 632 C690 632 640 684 634 750 C633 765 625 772 612 772 H462 C450 772 443 765 441 754 A137 137 0 0 0 168 744 C167 768 124 768 124 744z" fill="url(#appicon-body)"/>
+<rect x="196" y="528" width="360" height="62" rx="31" fill="#1f2638"/>
+<path d="M588 322 L690 336" stroke="#1f2638" stroke-width="50" stroke-linecap="round"/>
+<circle cx="742" cy="456" r="44" fill="#ffd15c"/>
+<rect x="140" y="164" width="372" height="350" rx="68" fill="url(#appicon-box)"/>
+<path d="M140 270 H512" stroke="#ffb98a" stroke-width="20"/>
+<path d="M236 334 H416 C428 334 434 342 432 354 A107 107 0 0 1 220 354 C218 342 224 334 236 334z" fill="#f4520f"/>
+</g>
+</svg>

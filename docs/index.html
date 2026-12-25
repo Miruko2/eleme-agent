@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>饿了么 Agent — AI Agent 自动点外卖 MCP 工具与桌面悬浮灵动岛</title>
+  <meta name="description" content="饿了么 Agent 是一款运行在 Windows 本机的免费开源 AI 点外卖助手与实时送餐桌面灵动岛。内置 21 个标准 MCP 工具，兼容 Claude、Cursor、Codex、Antigravity 等 Agent，支持找店、选规格、写备注、加购、骑手 500 米靠近提醒与一键安全自动更新，登录与付款全程由真人把关。">
+  <meta name="keywords" content="饿了么 Agent,饿了么 MCP,AI 点外卖,Agent 点外卖,MCP Server,桌面灵动岛,Windows 灵动岛,外卖进度追踪,骑手距离提醒,淘宝闪购 MCP,Claude MCP,Cursor MCP,开源外卖助手">
+  <meta name="author" content="Miruko">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="theme-color" content="#ff5d1f">
+  <link rel="canonical" href="https://miruko2.github.io/eleme-agent/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="manifest" href="./site.webmanifest">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="饿了么 Agent">
+  <meta property="og:title" content="饿了么 Agent — 让 AI Agent 帮你点外卖，把骑手进度挂成桌面灵动岛">
+  <meta property="og:description" content="本地运行的饿了么 MCP 工具（21 个工具）与 Windows 悬浮灵动岛：一句话点单写备注、骑手 500m 靠近提醒、付款自动弹窗由真人把关，支持一键安全更新。">
+  <meta property="og:url" content="https://miruko2.github.io/eleme-agent/">
+  <meta property="og:image" content="https://miruko2.github.io/eleme-agent/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="饿了么 Agent 完整桌面看板与悬浮灵动岛界面预览">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="饿了么 Agent — AI Agent 点外卖 MCP 工具与桌面灵动岛">
+  <meta name="twitter:description" content="21 个本机 MCP 工具 + Windows 悬浮灵动岛：找店、选规格、写备注、骑手 500m 提醒，登录与付款全程真人把关。免费开源下载即用。">
+  <meta name="twitter:image" content="https://miruko2.github.io/eleme-agent/og-cover.png">
+  <meta name="twitter:image:alt" content="饿了么 Agent 完整桌面看板与悬浮灵动岛界面预览">
+
+  <link rel="stylesheet" href="./styles.css">
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://miruko2.github.io/eleme-agent/#website",
+        "name": "饿了么 Agent",
+        "alternateName": "Eleme Agent",
+        "url": "https://miruko2.github.io/eleme-agent/",
+        "inLanguage": "zh-CN",
+        "description": "本地运行的饿了么 MCP Agent 助手、实时送餐看板与 Windows 桌面悬浮灵动岛"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://miruko2.github.io/eleme-agent/#software",
+        "name": "饿了么 Agent",
+        "alternateName": "Eleme Agent",
+        "url": "https://miruko2.github.io/eleme-agent/",
+        "downloadUrl": "https://github.com/Miruko2/eleme-agent/releases/latest/download/eleme-agent.exe",
+        "softwareVersion": "0.4.2",
+        "releaseNotes": "https://github.com/Miruko2/eleme-agent/releases/tag/v0.4.2",
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "MCP Server & Desktop Delivery Tracker",
+        "operatingSystem": "Windows 10, Windows 11",
+        "inLanguage": "zh-CN",
+        "isAccessibleForFree": true,
+        "license": "https://polyformproject.org/licenses/noncommercial/1.0.0",
+        "screenshot": [
+          "https://miruko2.github.io/eleme-agent/preview.png",
+          "https://miruko2.github.io/eleme-agent/island-preview.png"
+        ],
+        "image": "https://miruko2.github.io/eleme-agent/og-cover.png",
+        "description": "一款运行在 Windows 本机的免费开源 AI 点外卖 MCP 助手与实时送餐悬浮灵动岛。内置 21 个标准 MCP 工具，只操作独立可见的饿了么官方 H5 页面，支持搜索选规格、写备注、地址记忆、骑手 500m 靠近系统通知、付款自动交接及 SHA-256 校验一键更新。",
+        "featureList": [
+          "21 个标准 MCP 工具，兼容 Claude Desktop、Cursor、Codex、Antigravity 等客户端",
+          "Windows 无边框透明悬浮灵动岛，支持横排、左右贴边竖排、拖出收起与单击展开",
+          "近实时外卖进度追踪与配送路线插画，支持 500m / 1km 骑手靠近与送达系统通知",
+          "付款自动弹窗交接（eleme_hand_over_payment），提交订单、付款、退款、删地址代码级拦截",
+          "独立 Chrome/Edge 配置目录，不读日常浏览器 Cookie、Token 或密码",
+          "内置启动静默检查与 SHA-256 校验一键原地自动更新"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "CNY"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Miruko",
+          "url": "https://github.com/Miruko2"
+        },
+        "sameAs": [
+          "https://github.com/Miruko2/eleme-agent"
+        ]
+      },
+      {
+        "@type": "HowTo",
+        "@id": "https://miruko2.github.io/eleme-agent/#howto",
+        "name": "如何在 Windows 上接入饿了么 Agent 并用 AI 点外卖",
+        "description": "三步完成下载、注册 MCP 并使用 AI Agent 帮你选餐加购与桌面灵动岛追踪。",
+        "totalTime": "PT3M",
+        "step": [
+          {
+            "@type": "HowToStep",
+            "position": 1,
+            "name": "下载单文件可执行程序",
+            "text": "前往 GitHub Releases 下载 eleme-agent.exe（Windows x64 绿色单文件，无需安装 Go、Node 或 Python），双击即可运行桌面看板与悬浮灵动岛。"
+          },
+          {
+            "@type": "HowToStep",
+            "position": 2,
+            "name": "一键复制并注册 MCP 配置",
+            "text": "点击桌面看板右侧的复制按钮，将 eleme-agent.exe 与参数 --mcp 填入 Claude Desktop、Cursor、Codex 或其他支持 MCP 的客户端配置文件。"
+          },
+          {
+            "@type": "HowToStep",
+            "position": 3,
+            "name": "手动登录、让 Agent 选餐并由本人核对付款",
+            "text": "在弹出的独立手机比例浏览器窗口中手动登录饿了么。之后只需自然语言说出想吃什么和备注要求，Agent 会选好规格加购并带到结算页交给你付款，付完款自动切为悬浮灵动岛实时盯进度。"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://miruko2.github.io/eleme-agent/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "饿了么 Agent 支持哪些 AI 客户端和模型？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "只要支持标准 MCP（Model Context Protocol）stdio 协议的客户端都可以直接接入，包括 Claude Desktop、Claude Code、Cursor、Windsurf、Codex、Antigravity、Cherry Studio 等，不绑定特定大模型。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "会不会偷偷帮我下单扣款或读取日常浏览器 Cookie？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不会。程序使用完全隔离的独立 Chrome/Edge 配置目录（%APPDATA%\\ElemeAgent），不读取日常浏览器数据，也不抓包或调用私有 API。代码级资金护栏会强制拦截提交订单、支付、取消订单、退款、打赏、开通会员和删除地址，跳转到支付宝/微信收银台时程序主动断开连接，登录与付款必须由你在可见窗口中亲自完成。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "骑手距离 500 米提醒是怎么实现的？需要连手机 GPS 吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不需要手机 GPS。程序在开启实时追踪后，会按约 20 秒的节奏刷新独立浏览器中的官方订单详情页，读取官方页面地图气泡已经渲染出的“距你 XXm”距离文字。当骑手已取餐且距离小于你设定的 500 米或 1 公里阈值时，桌面端会立刻发出 Windows 系统通知，Agent 也可以通过 eleme_wait_until 在本地低 Token 等待并第一时间汇报。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "支持 macOS 或 Linux 吗？需要安装开发环境吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Windows 10/11 用户可直接下载绿色单文件 eleme-agent.exe 双击即用，无需安装 Go、Node 或 Python，只需本机有 Chrome 或 Edge（支持 ELEME_AGENT_CHROME 自定义路径）。源码层面的浏览器自动发现已兼容 macOS 与 Linux，非 Windows 平台可拉取源码使用 Wails 自行编译。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "软件后续怎么升级新版本？会中断正在运行的 MCP 吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "从 v0.4.2 起内置一键安全更新。桌面看板启动后会静默异步检查 GitHub Releases（离线不弹窗报错），发现新版本时在左上角版本号旁显示柔和提示。点击一键更新后会下载官方安装包、强制校验 SHA-256、安全原地替换并自动重启，且不会中断后台正在运行的 --mcp 会话。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "饿了么 Agent 是免费开源的吗？可以商用吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "代码在 GitHub 公开开源，采用 PolyForm Noncommercial License 1.0.0 协议：允许个人免费下载、使用、学习、修改与非商业分享，禁止任何商业用途。本项目为非官方个人工具，与饿了么或淘宝闪购无任何关联。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="饿了么 Agent 首页">
+        <img class="brand-logo" src="./favicon.svg" alt="饿了么 Agent 图标" width="38" height="38">
+        <span class="brand-text">
+          <strong>饿了么 Agent</strong>
+          <span class="ver-badge">v0.4.2</span>
+        </span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#workflow">工作流</a>
+        <a href="#island">悬浮灵动岛</a>
+        <a href="#features">核心特性</a>
+        <a href="#tools">21 个 MCP 工具</a>
+        <a href="#security">隐私安全</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost" href="https://github.com/Miruko2/eleme-agent" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.5 1.4-4.5-2.5-6-3m12 6v-3.9a3.4 3.4 0 0 0-.9-2.6c3.1-.3 6.4-1.5 6.4-7A5.4 5.4 0 0 0 19 4.8 5 5 0 0 0 18.9 1S17.7.6 15 2.5a13.4 13.4 0 0 0-7 0C5.3.6 4.1 1 4.1 1A5 5 0 0 0 4 4.8 5.4 5.4 0 0 0 2.5 8.5c0 5.4 3.3 6.6 6.4 7a3.4 3.4 0 0 0-.9 2.6V22"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary" href="https://github.com/Miruko2/eleme-agent/releases/latest/download/eleme-agent.exe">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+          <span>下载 v0.4.2</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <div class="hero-kicker">
+            <span class="kicker-dot" aria-hidden="true"></span>
+            <span>Windows 绿色单文件 · 21 个 MCP 工具 · 内置 SHA-256 一键自动更新</span>
+          </div>
+          <h1>让你的 AI Agent 帮你点饿了么外卖，<br>再把骑手进度挂成<em>桌面灵动岛</em></h1>
+          <p class="hero-lead">
+            接上 <strong>Claude、Cursor、Codex、Antigravity</strong> 等任意 MCP 客户端，一句话完成找店、选规格、写备注、加购物车并带到结算页。付款始终由你在独立可见浏览器中亲自把关，付完自动缩成常驻置顶灵动岛，骑手离你 <strong>500 米</strong>时第一时间提醒你下楼拿餐。
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="https://github.com/Miruko2/eleme-agent/releases/latest/download/eleme-agent.exe">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+              <span>免费下载 Windows 版（v0.4.2）</span>
+            </a>
+            <a class="btn btn-outline btn-lg" href="#quickstart">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 3 3-3 3m5 0h3M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>
+              <span>3 分钟接入 MCP</span>
+            </a>
+            <a class="btn btn-link" href="https://github.com/Miruko2/eleme-agent/releases" target="_blank" rel="noopener">查看全部版本与 SHA-256 →</a>
+          </div>
+          <ul class="trust-pills" aria-label="安全与运行保障">
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.4-2.9 7.7-7 9.5-4.1-1.8-7-5.1-7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+              <span>只在本机运行 · 不读日常 Cookie</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/></svg>
+              <span>只读官方 H5 渲染页 · 零私有接口</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V6.5a1.5 1.5 0 0 1 3 0V10m0 0V5a1.5 1.5 0 0 1 3 0v5m0 0V6.5a1.5 1.5 0 0 1 3 0V14c0 3.8-2.8 6.5-6.2 6.5-2.4 0-4-1.1-5.5-3.5L4 13.2a1.6 1.6 0 0 1 2.7-1.7L8 13"/></svg>
+              <span>登录与支付强制真人亲自完成</span>
+            </li>
+          </ul>
+        </div>
+
+        <figure class="hero-stage">
+          <div class="window-chrome">
+            <img
+              src="./preview.png"
+              alt="饿了么 Agent 完整桌面实时送餐看板界面，包含配送路线插画、6 阶段送餐进度、预计送达时间、骑手距离、MCP 启动命令与默认收货地址卡片"
+              width="1240"
+              height="850"
+              fetchpriority="high"
+            >
+          </div>
+          <figcaption class="sr-only">饿了么 Agent 桌面看板预览（使用合成示例数据）</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 3-Step Workflow -->
+    <section class="section" id="workflow">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">HOW IT WORKS</span>
+          <h2>从一句「帮我点杯少冰拿铁」，到外卖送到门口</h2>
+          <p>Agent 负责繁琐的搜店、比价、选规格、写备注与盯单；涉及账号登录和资金支付的关键一步，永远交回你手里。</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <div class="step-num">01</div>
+            <h3>自然语言点单与选地址</h3>
+            <p>对你的 AI Agent 说「帮我找附近评分高的轻食，备注不要香菜、放门口」。程序在独立可见的手机比例官方 H5 窗口中执行搜索、选规格、加购物车，自动沿用上次选好的收货地址。</p>
+            <div class="prompt-bubble">「点两杯热拿铁，少糖，放门口，到结算页叫我」</div>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">02</div>
+            <h3>结算页自动交接 · 真人把关付款</h3>
+            <p>到达结算页后，<code>eleme_hand_over_payment</code> 自动把官方浏览器窗浮到眼前（不抢键盘焦点），看板与灵动岛同步亮起「去付款」。所有提交/支付按钮均被代码级拦截，由你核对实付金额后亲自完成。</p>
+            <div class="prompt-bubble bubble-safe">代码级拦截：提交订单 / 立即支付 / 退款 / 开通会员 / 删地址</div>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">03</div>
+            <h3>自动缩成灵动岛 · 500 米靠近提醒</h3>
+            <p>付款完成后看板自动缩为常驻置顶的桌面悬浮灵动岛，持续同步商家接单、取餐、配送与地图距离气泡。骑手进入 <strong>500m / 1km</strong> 范围或送达时立刻弹 Windows 系统通知，也能让 Agent 本地低耗等待汇报。</p>
+            <div class="prompt-bubble bubble-green">骑手快到了 · 距你 450m，准备取餐吧！</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dynamic Island Interactive Showcase -->
+    <section class="section section-dark" id="island">
+      <div class="container">
+        <div class="island-layout">
+          <div class="island-copy">
+            <span class="eyebrow eyebrow-warm">DYNAMIC ISLAND FOR WINDOWS</span>
+            <h2>常驻屏幕边缘的悬浮灵动岛，<br>写代码看剧都不挡视野</h2>
+            <p>
+              基于无边框透明窗口打造，自动适配高分屏 DPI 居中吸附于屏幕顶部。你可以随意拖动摆放，还能根据桌面布局随时变形：
+            </p>
+            <ul class="island-bullets">
+              <li><strong>紧凑横排胶囊</strong>：一眼看到当前阶段、预计送达时间与骑手距离，进入提醒距离点亮橙色光环。</li>
+              <li><strong>单击展开快捷卡</strong>：展示 6 阶段路线进度与骑手信息，一键启停追踪、切换 <code>仅送达 / 1km / 500m</code> 提醒。</li>
+              <li><strong>拖到屏幕左右边缘自动立成竖排</strong>：拖离边缘自动恢复横排，完美贴合超宽屏与双屏工作流。</li>
+              <li><strong>拖出屏幕边缘自动收成细小手柄</strong>：点击即叫回，有骑手靠近、付款或送达提醒时自动弹出。</li>
+            </ul>
+
+            <div class="demo-switcher" role="tablist" aria-label="体验灵动岛状态">
+              <button class="demo-tab is-active" type="button" role="tab" aria-selected="true" data-island-demo="delivering">配送中 · 1.1km</button>
+              <button class="demo-tab" type="button" role="tab" aria-selected="false" data-island-demo="near">500m 提醒高亮</button>
+              <button class="demo-tab" type="button" role="tab" aria-selected="false" data-island-demo="pay">待付款交接</button>
+              <button class="demo-tab" type="button" role="tab" aria-selected="false" data-island-demo="delivered">已送达</button>
+            </div>
+          </div>
+
+          <div class="island-visual">
+            <div class="live-pill-wrap" id="liveIslandDemo" data-tone="orange" aria-live="polite">
+              <div class="live-pill">
+                <div class="live-pill-pod" id="demoPod" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M3 6.5h11v10.5H3zM14 10h4l3 3.5V17h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+                </div>
+                <div class="live-pill-copy">
+                  <strong id="demoTitle">骑手正在送货</strong>
+                  <span id="demoMeta">陈师傅 · 预计 18:45 送达</span>
+                </div>
+                <span class="live-pill-metric" id="demoMetric">1.1km</span>
+              </div>
+              <p class="live-pill-caption">↑ 点击左侧按钮实时切换上方灵动岛状态预览</p>
+            </div>
+
+            <figure class="island-shot-frame">
+              <img
+                src="./island-preview.png"
+                alt="饿了么 Agent Windows 悬浮灵动岛紧凑胶囊与单击展开卡片实拍预览"
+                width="980"
+                height="320"
+                loading="lazy"
+              >
+              <figcaption>紧凑悬浮胶囊与单击展开快捷卡片（示例数据）</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Bento Grid -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">CORE FEATURES</span>
+          <h2>为真实点餐与日常桌面盯单打磨的每一个细节</h2>
+          <p>不是脆弱的演示脚本，而是带真实无头浏览器回归测试的本机桌面应用 + MCP 服务。</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide">
+            <div class="bento-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.7L19.5 10l-5.7 1.8L12 17.5l-1.8-5.7L4.5 10l5.7-1.3z"/><path d="M18.5 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
+            </div>
+            <h3>21 个标准 MCP 工具 · 穿透 Shadow DOM 观察</h3>
+            <p>完整覆盖首页打开、Shadow DOM 文本与控件编号观察、可信鼠标点击、非敏感文本输入、滚动翻页、官方地址选择、下单备注、付款交接与进度追踪。标准 stdio 协议，接入 <strong>Claude、Cursor、Codex、Antigravity</strong> 即开即用，附带完整 <code>SKILL.md</code> 操作规范。</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon icon-green" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M18 15.5H6l1.4-2.2V10a4.6 4.6 0 1 1 9.2 0v3.3z"/><path d="M10.2 18.2a2 2 0 0 0 3.6 0"/></svg>
+            </div>
+            <h3>500m / 1km 系统通知 &amp; 省 Token 本地等待</h3>
+            <p>桌面端发系统通知不消耗任何 Token，支持骑手靠近、送达、取消退款及「追踪中断」提醒；Agent 侧提供 <code>eleme_wait_until</code>，一次工具调用本地等待到目标距离或送达才返回。</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon icon-blue" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 21s6.5-5.5 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.5 12 21 12 21z"/><circle cx="12" cy="10" r="2.2"/></svg>
+            </div>
+            <h3>看板直选官方地址 · 默认持续沿用</h3>
+            <p>点开看板地址卡片即可展开饿了么账号里已存的收货地址，选过一次就会默认一直沿用，每次打开自动帮你重选。本机仅保存不可逆指纹与小区短标题，不落盘完整门牌或手机号。</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+            </div>
+            <h3>内置一键安全自动更新（v0.4.2+）</h3>
+            <p>启动后静默检查 GitHub Releases，离线不弹红错；发现新版在顶栏版本号旁柔和提示，点击后强制校验 <strong>SHA-256</strong> 与官方下载域白名单，原地原子替换并重启，且不中断后台 <code>--mcp</code> 会话。</p>
+          </article>
+
+          <article class="bento-card bento-wide">
+            <div class="bento-icon icon-ink" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+            </div>
+            <h3>单实例自动拉起 · 绿色单文件零依赖</h3>
+            <p>MCP 冷启动不弹窗打扰，当 Agent 真正开始点单或查单时自动拉起单实例桌面看板（防重复多开，可用 <code>--no-dashboard</code> 关闭）。无需 Go / Node / Python 环境，自动查找 Chrome / Edge / Brave（支持 <code>ELEME_AGENT_CHROME</code> 环境变量）。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 21 MCP Tools & Quick Start -->
+    <section class="section section-alt" id="tools">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">MCP INTEGRATION</span>
+          <h2>21 个 MCP 工具一览与 3 分钟快速接入</h2>
+          <p>下载 <code>eleme-agent.exe</code> 后，把下方配置填入你的 Agent 客户端，即可让 AI 获得本机点餐与实时盯单能力。</p>
+        </div>
+
+        <div class="tools-grid">
+          <div class="tool-group">
+            <h3>浏览与点餐（7）</h3>
+            <ul>
+              <li><code>eleme_open</code><span>打开官方首页并自动拉起看板</span></li>
+              <li><code>eleme_observe_page</code><span>读取可见文字与 Shadow DOM 控件 refs</span></li>
+              <li><code>eleme_click_element</code><span>可信点击控件，高危按钮强制拦截</span></li>
+              <li><code>eleme_type_text</code><span>输入搜索词与备注，拦截敏感输入框</span></li>
+              <li><code>eleme_scroll_page</code><span>滚动主列表加载更多商家与菜品</span></li>
+              <li><code>eleme_go_home</code><span>返回官方外卖首页</span></li>
+              <li><code>eleme_go_back</code><span>返回上一级页面</span></li>
+            </ul>
+          </div>
+
+          <div class="tool-group">
+            <h3>地址记忆与会话（5）</h3>
+            <ul>
+              <li><code>eleme_list_addresses</code><span>读取官方已保存地址（姓名/手机脱敏）</span></li>
+              <li><code>eleme_select_address</code><span>按 ID 选择官方收货地址并设为默认</span></li>
+              <li><code>eleme_apply_saved_address</code><span>一键重选本机记住的默认官方地址</span></li>
+              <li><code>eleme_forget_saved_address</code><span>仅清除本机记忆，不删官方地址</span></li>
+              <li><code>eleme_session_info</code><span>获取页面种类、脱敏 URL 与登录状态</span></li>
+            </ul>
+          </div>
+
+          <div class="tool-group">
+            <h3>实时追踪与提醒（6）</h3>
+            <ul>
+              <li><code>eleme_open_orders</code><span>打开官方订单页并同步开启看板追踪</span></li>
+              <li><code>eleme_track_order</code><span>返回结构化阶段 0–5、骑手、ETA 与距离</span></li>
+              <li><code>eleme_get_order_status</code><span>兼容旧名称的进度读取工具</span></li>
+              <li><code>eleme_open_active_order</code><span>从订单列表进入进行中订单详情</span></li>
+              <li><code>eleme_wait_until</code><span>本地等待骑手进指定米数或送达（省 Token）</span></li>
+              <li><code>eleme_wait_for_update</code><span>按进度指纹长轮询，回报每一步变化</span></li>
+            </ul>
+          </div>
+
+          <div class="tool-group">
+            <h3>付款交接与面板（3）</h3>
+            <ul>
+              <li><code>eleme_hand_over_payment</code><span>核对地址并把浏览器窗浮到眼前交你付款</span></li>
+              <li><code>eleme_open_dashboard</code><span>呼出桌面看板或切换 <code>island</code> 灵动岛</span></li>
+              <li><code>eleme_set_alert_distance</code><span>直接让 Agent 调整 500m / 1km 靠近提醒</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="quickstart-box" id="quickstart">
+          <div class="qs-col">
+            <h3>快速接入 MCP 配置（<code>mcp.json</code>）</h3>
+            <p>将 <code>command</code> 替换为你本机 <code>eleme-agent.exe</code> 的实际路径（也可在桌面看板右侧一键复制本机完整路径）。配合仓库内置的 <a href="https://github.com/Miruko2/eleme-agent/blob/main/skill/eleme-agent/SKILL.md" target="_blank" rel="noopener"><code>skill/eleme-agent/SKILL.md</code></a> 使用效果更佳。</p>
+            <div class="code-card">
+              <div class="code-head">
+                <span>mcp.json</span>
+                <button class="copy-code-btn" id="copyMcpBtn" type="button">复制配置</button>
+              </div>
+              <pre><code id="mcpSnippet">{
+  "mcpServers": {
+    "eleme-agent": {
+      "command": "C:\\path\\to\\eleme-agent.exe",
+      "args": ["--mcp"]
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="qs-col">
+            <h3>或从源码自行构建</h3>
+            <p>源码完全开源，使用 Go 1.26 + Wails v2 + Vite，支持通过 <code>go test ./...</code> 跑通全套单元测试与本地无头 Chrome 回归测试。</p>
+            <div class="code-card">
+              <div class="code-head">
+                <span>PowerShell</span>
+                <button class="copy-code-btn" id="copyBuildBtn" type="button">复制命令</button>
+              </div>
+              <pre><code id="buildSnippet">git clone https://github.com/Miruko2/eleme-agent.git
+cd eleme-agent
+go test ./...
+wails build</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Privacy -->
+    <section class="section" id="security">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">PRIVACY &amp; SAFETY BY DESIGN</span>
+          <h2>不止靠 Prompt 约束，而是写死在 Go 代码里的安全红线</h2>
+          <p>涉及账号与金钱的动作，永远不能只靠大模型「自觉」。每一层都有可审计的工程护栏。</p>
+        </div>
+
+        <div class="security-grid">
+          <article class="sec-card">
+            <h3>独立浏览器隔离</h3>
+            <p>使用独立的 <code>%APPDATA%\ElemeAgent\chrome-profile</code> 配置目录，绝不触碰你日常使用的 Chrome/Edge 登录态，不读取或导出 Cookie、Token 与密码。</p>
+          </article>
+          <article class="sec-card">
+            <h3>Fail-Closed 资金防线</h3>
+            <p>代码层拦截提交订单、立即支付、确认付款、取消订单、申请退款、打赏、开通会员/免密、联系骑手与删除地址；结算页开启严格白名单模式，同时做坐标与 <code>elementFromPoint</code> 遮挡检测防止透明浮层劫持。</p>
+          </article>
+          <article class="sec-card">
+            <h3>域名隔离与收银台断连</h3>
+            <p>点击与输入严格限制在非认证、非支付的 <code>*.ele.me</code> 域名；一旦跳转至饿了么 <code>r.ele.me</code> 付款页、支付宝或微信收银台，程序立即断开连接，既不读取也不干扰操作。</p>
+          </article>
+          <article class="sec-card">
+            <h3>隐私最小化与脱敏</h3>
+            <p>页面观察自动跳过密码框，并对验证码、银行卡、身份证、手机号输入框已填值及页面手机号打码；订单号只保留尾号；本机偏好不落盘收件人姓名、手机号与完整门牌。</p>
+          </article>
+          <article class="sec-card">
+            <h3>零私有 API · 零抓包</h3>
+            <p>不逆向签名、不调用私有下单或定位接口、不伪造 GPS；所有状态均来自官方 H5 页面已经渲染出来的真实文字。</p>
+          </article>
+          <article class="sec-card">
+            <h3>SHA-256 校验安全更新</h3>
+            <p>自动更新仅信任官方 GitHub Releases 域名，下载完成后必须通过 <code>SHA256SUMS.txt</code> / 摘要校验与 PE 文件头检查才允许替换，且仅在用户手动点击后触发。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section section-alt" id="faq">
+      <div class="container faq-wrap">
+        <div class="section-head">
+          <span class="eyebrow">FAQ</span>
+          <h2>常见问题</h2>
+          <p>关于客户端兼容、隐私边界、500m 提醒原理与开源协议的清晰回答。</p>
+        </div>
+
+        <div class="faq-list">
+          <details open>
+            <summary>饿了么 Agent 支持哪些 AI 客户端和模型？</summary>
+            <p>只要支持标准 MCP（Model Context Protocol）stdio 协议的客户端都可以直接接入，包括 Claude Desktop、Claude Code、Cursor、Windsurf、Codex、Antigravity、Cherry Studio 等，不绑定特定大模型。</p>
+          </details>
+          <details>
+            <summary>会不会偷偷帮我下单扣款或读取日常浏览器 Cookie？</summary>
+            <p>不会。程序使用完全隔离的独立 Chrome/Edge 配置目录（<code>%APPDATA%\ElemeAgent</code>），不读取日常浏览器数据，也不抓包或调用私有 API。代码级资金护栏会强制拦截提交订单、支付、取消订单、退款、打赏、开通会员和删除地址，跳转到支付宝/微信收银台时程序主动断开连接，登录与付款必须由你在可见窗口中亲自完成。</p>
+          </details>
+          <details>
+            <summary>骑手距离 500 米提醒是怎么实现的？需要连手机 GPS 吗？</summary>
+            <p>不需要手机 GPS。程序在开启实时追踪后，会按约 20 秒的节奏刷新独立浏览器中的官方订单详情页，读取官方页面地图气泡已经渲染出的“距你 XXm”距离文字。当骑手已取餐且距离小于你设定的 500 米或 1 公里阈值时，桌面端会立刻发出 Windows 系统通知，Agent 也可以通过 <code>eleme_wait_until</code> 在本地低 Token 等待并第一时间汇报。</p>
+          </details>
+          <details>
+            <summary>支持 macOS 或 Linux 吗？需要安装开发环境吗？</summary>
+            <p>Windows 10/11 用户可直接下载绿色单文件 <code>eleme-agent.exe</code> 双击即用，无需安装 Go、Node 或 Python，只需本机有 Chrome 或 Edge（支持 <code>ELEME_AGENT_CHROME</code> 自定义路径）。源码层面的浏览器自动发现已兼容 macOS 与 Linux，非 Windows 平台可拉取源码使用 Wails 自行编译。</p>
+          </details>
+          <details>
+            <summary>软件后续怎么升级新版本？会中断正在运行的 MCP 吗？</summary>
+            <p>从 <code>v0.4.2</code> 起内置一键安全更新。桌面看板启动后会静默异步检查 GitHub Releases（离线不弹窗报错），发现新版本时在左上角版本号旁显示柔和提示。点击一键更新后会下载官方安装包、强制校验 SHA-256、安全原地替换并自动重启，且不会中断后台正在运行的 <code>--mcp</code> 会话。</p>
+          </details>
+          <details>
+            <summary>饿了么 Agent 是免费开源的吗？可以商用吗？</summary>
+            <p>代码在 GitHub 公开开源，采用 <strong>PolyForm Noncommercial License 1.0.0</strong> 协议：允许个人免费下载、使用、学习、修改与非商业分享，<strong>禁止任何商业用途</strong>。本项目为非官方个人工具，与饿了么或淘宝闪购无任何关联。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="section cta-banner">
+      <div class="container">
+        <div class="cta-card">
+          <div class="cta-copy">
+            <h2>下一顿外卖，交给你的 Agent 试试</h2>
+            <p>单文件绿色版，下载即用；升到 <code>v0.4.2</code> 后，未来版本直接在顶栏一键更新。</p>
+          </div>
+          <div class="cta-actions">
+            <a class="btn btn-primary btn-lg" href="https://github.com/Miruko2/eleme-agent/releases/latest/download/eleme-agent.exe">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+              <span>下载 eleme-agent.exe (v0.4.2)</span>
+            </a>
+            <a class="btn btn-dark-outline btn-lg" href="https://github.com/Miruko2/eleme-agent/issues/1" target="_blank" rel="noopener">订阅更新与反馈</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./favicon.svg" alt="" width="24" height="24" aria-hidden="true">
+        <span><strong>饿了么 Agent</strong> · 非官方开源个人辅助工具，与饿了么 / 淘宝闪购无任何关联。</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Miruko2/eleme-agent" target="_blank" rel="noopener">GitHub 源码</a>
+        <a href="https://github.com/Miruko2/eleme-agent/releases" target="_blank" rel="noopener">版本发布</a>
+        <a href="https://github.com/Miruko2/eleme-agent/blob/main/skill/eleme-agent/SKILL.md" target="_blank" rel="noopener">Agent 规范 (SKILL.md)</a>
+        <a href="https://github.com/Miruko2/eleme-agent/issues/1" target="_blank" rel="noopener">更新订阅与反馈</a>
+        <a href="https://github.com/Miruko2/eleme-agent/blob/main/LICENSE" target="_blank" rel="noopener">PolyForm Noncommercial 1.0.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const states = {
+        delivering: {
+          tone: 'orange',
+          title: '骑手正在送货',
+          meta: '陈师傅 · 预计 18:45 送达',
+          metric: '1.1km',
+          icon: '<svg viewBox="0 0 24 24"><path d="M3 6.5h11v10.5H3zM14 10h4l3 3.5V17h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>'
+        },
+        near: {
+          tone: 'near',
+          title: '骑手快到了 · 准备取餐',
+          meta: '陈师傅 · 预计 3 分钟送达',
+          metric: '380m',
+          icon: '<svg viewBox="0 0 24 24"><path d="M18 15.5H6l1.4-2.2V10a4.6 4.6 0 1 1 9.2 0v3.3z"/><path d="M10.2 18.2a2 2 0 0 0 3.6 0"/></svg>'
+        },
+        pay: {
+          tone: 'amber',
+          title: '等你亲自核对并付款',
+          meta: '结算页已浮到眼前 · 付完自动追踪',
+          metric: '去付款',
+          icon: '<svg viewBox="0 0 24 24"><path d="M5.5 6.5h11a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V7.5"/><path d="M3.5 7.5a2 2 0 0 1 2-2.5H15"/><path d="M20.5 10.5h-5a2.25 2.25 0 0 0 0 4.5h5z"/></svg>'
+        },
+        delivered: {
+          tone: 'green',
+          title: '外卖已送达 · 趁热吃',
+          meta: '官方页面显示：订单已送到指定位置',
+          metric: '已送达',
+          icon: '<svg viewBox="0 0 24 24"><path d="M3.5 11L12 4l8.5 7v9.5h-17z"/><path d="m8 13 3 3 5.5-6"/></svg>'
+        }
+      };
+
+      const wrap = document.getElementById('liveIslandDemo');
+      const titleEl = document.getElementById('demoTitle');
+      const metaEl = document.getElementById('demoMeta');
+      const metricEl = document.getElementById('demoMetric');
+      const podEl = document.getElementById('demoPod');
+
+      document.querySelectorAll('[data-island-demo]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = states[btn.dataset.islandDemo];
+          if (!item) return;
+          document.querySelectorAll('[data-island-demo]').forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-selected', String(active));
+          });
+          wrap.dataset.tone = item.tone;
+          titleEl.textContent = item.title;
+          metaEl.textContent = item.meta;
+          metricEl.textContent = item.metric;
+          podEl.innerHTML = item.icon;
+        });
+      });
+
+      function bindCopy(btnId, codeId) {
+        const btn = document.getElementById(btnId);
+        const code = document.getElementById(codeId);
+        if (!btn || !code) return;
+        btn.addEventListener('click', async () => {
+          const text = code.textContent;
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch (_) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          const orig = btn.textContent;
+          btn.textContent = '已复制';
+          btn.classList.add('is-copied');
+          setTimeout(() => {
+            btn.textContent = orig;
+            btn.classList.remove('is-copied');
+          }, 1600);
+        });
+      }
+
+      bindCopy('copyMcpBtn', 'mcpSnippet');
+      bindCopy('copyBuildBtn', 'buildSnippet');
+    })();
+  </script>
+</body>
+</html>
