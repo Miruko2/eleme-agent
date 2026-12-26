@@ -41,6 +41,12 @@ func TestStatusRules(t *testing.T) {
 		{"骑士正取餐", "picking_up", 2},
 		{"骑士已取到餐", "picked_up", 3},
 		{"骑士正送货", "delivering", 4},
+		{"骑士正在按序送货", "delivering", 4}, // seen on a real Taobao Flash-Buy order
+		{"第三方骑士正在按序送货", "delivering", 4},
+		{"骑士正在顺路配送", "delivering", 4},
+		{"骑士正在为您加速送餐", "delivering", 4},
+		{"骑士正按序赶往商家", "rider_assigned", 2},
+		{"骑士正在店里排队取餐", "picking_up", 2},
 		{"骑士正在为你送餐", "delivering", 4},
 		{"骑士正赶往你的位置", "delivering", 4},
 		{"骑手已到达", "arriving", 4},
@@ -223,6 +229,14 @@ func TestPrivacyAndFingerprint(t *testing.T) {
 	if got := maskPhones("联系人 13800138000"); strings.Contains(got, "13800138000") {
 		t.Fatalf("phone not masked: %q", got)
 	}
+	if got := maskPhones("买家13800138000"); got != "买家[手机号已隐藏]" {
+		t.Fatalf("adjacent Chinese + phone not masked: %q", got)
+	}
+	// A 19-digit order number that happens to contain 13... must not be mangled.
+	const orderLine = "订单号 8000000013800138000"
+	if got := maskPhones(orderLine); got != orderLine {
+		t.Fatalf("order number wrongly masked as phone: %q", got)
+	}
 	if trackerFingerprint("a", "b") != trackerFingerprint("a", "b") {
 		t.Fatal("fingerprint must be deterministic")
 	}
@@ -258,6 +272,11 @@ func TestParseThirdPartyRiderOrder(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(p.Highlights, "|"), "2.5km") {
 		t.Errorf("the changing distance is listed as news: %q", p.Highlights)
+	}
+	for _, noise := range []string{"电话骑士", "配送骑士", "联系骑士"} {
+		if strings.Contains(strings.Join(p.Highlights, "|"), noise) {
+			t.Errorf("button/field label %q leaked into highlights: %q", noise, p.Highlights)
+		}
 	}
 }
 

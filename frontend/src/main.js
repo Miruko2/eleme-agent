@@ -193,12 +193,12 @@ const demoApi = {
     return state.update;
   },
   async CheckForUpdate() {
-    applyUpdateStatus({state: 'checking', current_version: 'v0.4.3', manual: true});
+    applyUpdateStatus({state: 'checking', current_version: 'v0.4.4', manual: true});
     await wait(500);
     return applyUpdateStatus({
       state: 'available',
-      current_version: 'v0.4.3',
-      latest_version: 'v0.4.4',
+      current_version: 'v0.4.4',
+      latest_version: 'v0.4.5',
       release_url: 'https://github.com/Miruko2/eleme-agent/releases',
       notes: '演示模式：发现新版本，点击可预览下载与校验过程。',
       available: true,
@@ -244,7 +244,7 @@ const state = {
   addressBusy: '', // 'list', or the id of the address being chosen
   addressNote: '',
   monitorNote: native ? '尚未开启' : '实时追踪已开启 · 每 5 秒读取一次',
-  update: {state: 'idle', current_version: 'v0.4.3'},
+  update: {state: 'idle', current_version: 'v0.4.4'},
 };
 
 state.demoTracker = {
@@ -264,8 +264,8 @@ if (demoPay) Object.assign(state.demoTracker, {order: null, pay_ready: true, pag
 if (!native && urlParams.get('demo') === 'update') {
   state.update = {
     state: 'available',
-    current_version: 'v0.4.3',
-    latest_version: 'v0.4.4',
+    current_version: 'v0.4.4',
+    latest_version: 'v0.4.5',
     release_url: 'https://github.com/Miruko2/eleme-agent/releases',
     notes: '优化骑手状态解析与灵动岛动画体验',
     available: true,
@@ -285,7 +285,7 @@ app.innerHTML = `
           <div class="brand-mark" aria-hidden="true">${APP_ICON}</div>
           <h1>饿了么 Agent</h1>
           <div class="version-wrap">
-            <button class="version-tag" id="versionTag" type="button" title="点击检查新版本">v0.4.3</button>
+            <button class="version-tag" id="versionTag" type="button" title="点击检查新版本">v0.4.4</button>
             <button class="update-pill" id="updateBtn" type="button" hidden></button>
             <button class="update-fallback" id="updateReleaseBtn" type="button" hidden>打开发布页</button>
           </div>
@@ -569,6 +569,7 @@ function metricRider(order, mode) {
   if (mode === 'unread') return {label: '配送骑手', value: '读不到', caption: '请看官方订单页', tone: 'ink', icon: 'rider', avatar: ''};
   if (mode !== 'order' || !order) return {label: '配送骑手', value: '待接单', caption: '接单后会显示在这里', tone: 'ink', icon: 'rider', avatar: ''};
   if (order.rider) return {label: '配送骑手', value: order.rider, caption: '来自官方订单页', tone: 'ink', icon: 'rider', avatar: Array.from(order.rider)[0] || '骑'};
+  if (order.status_key === 'in_progress') return {label: '配送骑手', value: '同步中', caption: '进入订单详情后显示骑手', tone: 'ink', icon: 'rider', avatar: ''};
   if (order.stage >= 5) return {label: '配送骑手', value: '已完成配送', caption: '页面未展示骑手姓名', tone: 'ink', icon: 'rider', avatar: ''};
   if (order.stage >= 2) return {label: '配送骑手', value: '已接单', caption: '姓名以官方页面为准', tone: 'ink', icon: 'rider', avatar: ''};
   return {label: '配送骑手', value: '待分配', caption: '商家接单后骑手会接单', tone: 'ink', icon: 'rider', avatar: ''};
@@ -689,6 +690,7 @@ function renderTracker() {
     if (order.stage >= 5) subtitle = '这一单已送达。好好吃饭，下一顿继续交给我。';
     else if (order.stage < 0) subtitle = '官方页面显示这笔订单已结束；如状态与预期不同，请在官方页面查看详情。';
     else if (order.status_key === 'pending_payment') subtitle = '订单正在等待支付。完成支付后，商家才会开始备餐。';
+    else if (order.status_key === 'in_progress') subtitle = '订单列表显示该单正在进行中，正在同步详情以获取骑手与实时距离。';
     else if (order.stage === 0) subtitle = '订单已提交，正在等待商家确认。页面有变化会自动刷新。';
     else if (order.stage === 1) subtitle = '商家已经接单，正在为你准备餐品。';
     else if (order.status_key === 'picking_up') subtitle = '骑手正在商家取餐，取到后就会出发。';

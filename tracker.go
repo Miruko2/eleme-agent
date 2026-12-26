@@ -78,7 +78,7 @@ var statusRules = []statusRule{
 	// Arriving at the merchant must not be taken for arriving at the user.
 	{"rider_assigned", "骑手已接单", 2, []string{"骑手已到达商家", "骑手已经到达商家", "骑手已到商家", "骑手到达商家", "骑手已抵达商家"}},
 	{"arriving", "即将送达", 4, []string{"即将送达", "马上送达", "即将到达", "即将送到", "已到达附近", "骑手已到达", "已经到达", "正在为您送达"}},
-	{"delivering", "配送中", 4, []string{"配送中", "派送中", "正在配送", "正在派送", "正在送往", "正在送货", "正在送餐", "送货中", "送餐中", "正在为您送", "正在赶往您", "正在前往您", "正在向您赶来", "正在送达", "配送途中", "送餐途中"}},
+	{"delivering", "配送中", 4, []string{"配送中", "派送中", "正在配送", "正在派送", "正在送往", "正在送货", "正在送餐", "送货中", "送餐中", "按序送货", "按序送餐", "按序配送", "顺路送货", "顺路送餐", "顺路配送", "加速送货", "加速送餐", "加速配送", "加急送货", "加急配送", "正在为您送", "正在为您配送", "正在为您派送", "正在赶往您", "正在前往您", "正在向您赶来", "正在送达", "配送途中", "送餐途中"}},
 	{"picked_up", "骑手已取餐", 3, []string{"已完成取餐", "完成取餐", "已取餐", "已取货", "取餐完成", "已从商家取餐", "已取到餐", "已取到货", "已拿到餐", "已从商家出发"}},
 	{"picking_up", "骑手取餐中", 2, []string{"正在取货", "正在取餐", "正在店内取", "取货中", "取餐中"}},
 	{"rider_assigned", "骑手已接单", 2, []string{"骑手已接单", "骑手接单成功", "骑手正在前往商家", "骑手正前往商家", "骑手正在赶往商家", "骑手正在赶来", "已分配骑手", "骑手待取餐", "骑手等待取餐", "骑手已到店", "骑手到店"}},
@@ -93,8 +93,11 @@ var statusWording = strings.NewReplacer("骑士", "骑手", "正在", "正", "�
 
 var (
 	// "已为您在20分钟内送达", but not "已为您加速，预计20分钟内送达".
-	deliveredRE   = regexp.MustCompile(`已(?:为您|帮您)?(?:在|于|仅用|用时|提前|准时|按时|超时|成功|\d{1,2}[:：]\d{2}|\d+(?:分钟|小时|分|秒)|内)*送达`)
-	phoneRE       = regexp.MustCompile(`1[3-9]\d{9}`)
+	deliveredRE           = regexp.MustCompile(`已(?:为您|帮您)?(?:在|于|仅用|用时|提前|准时|按时|超时|成功|\d{1,2}[:：]\d{2}|\d+(?:分钟|小时|分|秒)|内)*送达`)
+	deliveringModifierRE  = regexp.MustCompile(`骑手.{0,8}(?:送货|送餐|配送|派送|送往)`)
+	riderToShopModifierRE = regexp.MustCompile(`骑手.{0,8}(?:前往|赶往|赶赴|奔赴)商家`)
+	pickingUpModifierRE   = regexp.MustCompile(`骑手.{0,8}(?:取餐|取货)`)
+	phoneRE               = regexp.MustCompile(`1[3-9]\d{9}`)
 	orderDigitsRE = regexp.MustCompile(`\d[\d ]{5,}\d`)
 	inlineOrderRE = regexp.MustCompile(`订单(?:号|编号)[：:\s]*([0-9][0-9 ]{5,}[0-9])`)
 	etaLineRE     = regexp.MustCompile(`预计.{0,16}(送达|到达|分钟)|预计\s*\d{1,2}:\d{2}|约\s*\d+\s*分钟|还需\s*\d+\s*分钟|还有\s*\d+\s*分钟|最早.{0,10}送达|\d{1,2}:\d{2}\s*前送达|预计送达时间`)
@@ -106,8 +109,9 @@ var (
 	toUserRE       = regexp.MustCompile(`(?i)距(?:离)?(?:你|您|收货地址|目标)\s*[：:]?\s*(\d+(?:\.\d+)?)\s*(km|公里|千米|米|m)`)
 	splitLabelRE   = regexp.MustCompile(`^(?:预计|距(?:离)?(?:你|您))$`)
 	riderInlineRE  = regexp.MustCompile(`^(?:配送)?(?:骑手|骑士)[：:\s]+([^\s，,。]{1,18})$`)
-	highlightRE    = regexp.MustCompile(`已送达|已送到|送到指定|配送中|即将送达|骑手|骑士|商家已|备餐|已取餐|已接单|正在.{0,8}(配送|赶来|前往|制作|备餐)|预计.{0,18}(送达|分钟)|还需|还有.{0,6}分钟|等待商家|待支付|已取消|已退款|订单已完成|超时`)
-	etaRelevantRE  = regexp.MustCompile(`预计|送达|到达|分钟`)
+	highlightRE      = regexp.MustCompile(`已送达|已送到|送到指定|配送中|即将送达|骑手|骑士|商家已|备餐|已取餐|已接单|正在.{0,8}(配送|赶来|前往|制作|备餐)|预计.{0,18}(送达|分钟)|还需|还有.{0,6}分钟|等待商家|待支付|已取消|已退款|订单已完成|超时`)
+	highlightNoiseRE = regexp.MustCompile(`^(?:联系|电话|打赏|配送|本单|送餐)?(?:骑手|骑士)(?:信息)?$|是否穿戴`)
+	etaRelevantRE    = regexp.MustCompile(`预计|送达|到达|分钟`)
 	etaLineExclude = regexp.MustCompile(`超时|超\s*\d+\s*分钟赔|准时达|保单|理赔|退款|红包|优惠|实付|总价|配送费`)
 )
 
@@ -157,6 +161,14 @@ func classifyStatus(candidate string) (statusRule, bool) {
 			}
 		}
 	}
+	switch {
+	case deliveringModifierRE.MatchString(candidate) && !strings.Contains(candidate, "商家") && !strings.Contains(candidate, "取餐") && !strings.Contains(candidate, "取货"):
+		return onTheWay, true
+	case riderToShopModifierRE.MatchString(candidate):
+		return statusRule{key: "rider_assigned", label: "骑手已接单", stage: 2}, true
+	case pickingUpModifierRE.MatchString(candidate) && !strings.Contains(candidate, "待骑手") && !strings.Contains(candidate, "等待骑手"):
+		return statusRule{key: "picking_up", label: "骑手取餐中", stage: 2}, true
+	}
 	return statusRule{}, false
 }
 
@@ -190,7 +202,7 @@ func extractStatus(lines []string, titleHint string) (raw string, rule statusRul
 		return hint, rule, true
 	}
 	for _, line := range lines {
-		if utf8.RuneCountInString(line) > 76 || phoneRE.MatchString(line) {
+		if utf8.RuneCountInString(line) > 76 || containsPhone(line) {
 			continue
 		}
 		rule, found := classifyStatus(line)
@@ -198,7 +210,7 @@ func extractStatus(lines []string, titleHint string) (raw string, rule statusRul
 			continue
 		}
 		// Show the official wording even though it is not known.
-		if hint != "" && !etaLineRE.MatchString(hint) && !phoneRE.MatchString(hint) {
+		if hint != "" && !etaLineRE.MatchString(hint) && !containsPhone(hint) {
 			line = hint
 		}
 		return line, rule, true
@@ -219,7 +231,7 @@ func extractRider(lines []string) string {
 					return "" // names the delivery method, not a person
 				}
 				n := utf8.RuneCountInString(candidate)
-				if n < 1 || n > 24 || phoneRE.MatchString(candidate) || strings.ContainsAny(candidate, "：:") {
+				if n < 1 || n > 24 || containsPhone(candidate) || strings.ContainsAny(candidate, "：:") {
 					continue
 				}
 				if _, isLabel := labels[candidate]; isLabel {
@@ -234,7 +246,7 @@ func extractRider(lines []string) string {
 				return candidate
 			}
 		}
-		if match := riderInlineRE.FindStringSubmatch(clean); len(match) == 2 && !phoneRE.MatchString(match[1]) {
+		if match := riderInlineRE.FindStringSubmatch(clean); len(match) == 2 && !containsPhone(match[1]) {
 			return strings.TrimSpace(match[1])
 		}
 	}
@@ -244,7 +256,7 @@ func extractRider(lines []string) string {
 func extractETA(lines []string, rawStatus string) string {
 	candidates := append([]string{rawStatus}, lines...)
 	for _, line := range candidates {
-		if line == "" || utf8.RuneCountInString(line) > 46 || phoneRE.MatchString(line) {
+		if line == "" || utf8.RuneCountInString(line) > 46 || containsPhone(line) {
 			continue
 		}
 		if etaLineExclude.MatchString(line) || !etaRelevantRE.MatchString(line) {
@@ -261,7 +273,7 @@ func extractETA(lines []string, rawStatus string) string {
 // other distance on the page, such as the one to the merchant, without metres.
 func extractDistance(lines []string) (text string, metres int) {
 	for _, line := range lines {
-		if utf8.RuneCountInString(line) > 60 || phoneRE.MatchString(line) || merchantToUserRE.MatchString(line) {
+		if utf8.RuneCountInString(line) > 60 || containsPhone(line) || merchantToUserRE.MatchString(line) {
 			continue
 		}
 		if match := toUserRE.FindStringSubmatch(line); match != nil {
@@ -327,7 +339,7 @@ func extractHighlights(lines []string, rawStatus string) []string {
 		if utf8.RuneCountInString(line) < 3 || utf8.RuneCountInString(line) > 48 {
 			return
 		}
-		if phoneRE.MatchString(line) || strings.Contains(line, "¥") || strings.Contains(line, "￥") {
+		if containsPhone(line) || strings.Contains(line, "¥") || strings.Contains(line, "￥") || highlightNoiseRE.MatchString(line) {
 			return
 		}
 		seen[line] = true
@@ -456,8 +468,47 @@ func ClassifyPage(rawURL string) (kind, label string) {
 	}
 }
 
+func isASCIIDigit(b byte) bool { return b >= '0' && b <= '9' }
+
+// findPhoneSpans finds standalone 11-digit mainland mobile numbers while
+// ignoring 11-digit substrings embedded inside longer IDs such as 19-digit
+// order numbers.
+func findPhoneSpans(value string) [][]int {
+	raw := phoneRE.FindAllStringIndex(value, -1)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([][]int, 0, len(raw))
+	for _, span := range raw {
+		if span[0] > 0 && isASCIIDigit(value[span[0]-1]) {
+			continue
+		}
+		if span[1] < len(value) && isASCIIDigit(value[span[1]]) {
+			continue
+		}
+		out = append(out, span)
+	}
+	return out
+}
+
+func containsPhone(value string) bool {
+	return len(findPhoneSpans(value)) > 0
+}
+
 func maskPhones(value string) string {
-	return phoneRE.ReplaceAllString(value, "[手机号已隐藏]")
+	spans := findPhoneSpans(value)
+	if len(spans) == 0 {
+		return value
+	}
+	var b strings.Builder
+	last := 0
+	for _, span := range spans {
+		b.WriteString(value[last:span[0]])
+		b.WriteString("[手机号已隐藏]")
+		last = span[1]
+	}
+	b.WriteString(value[last:])
+	return b.String()
 }
 
 func truncateRunes(value string, max int) string {

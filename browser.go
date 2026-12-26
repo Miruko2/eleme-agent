@@ -402,6 +402,18 @@ type rawOrderCard struct {
 	Text     string `json:"text"`
 }
 
+// isOrderListETAStatus matches Ele.me / Taobao Flash-Buy order-list head
+// statuses that show an active delivery window (e.g. "预计18:15-18:30送达")
+// instead of a stage label. Finished or cancelled cards never display an ETA
+// in .ol-card-head-status.
+func isOrderListETAStatus(status string) bool {
+	status = strings.Join(strings.Fields(strings.TrimSpace(status)), " ")
+	if status == "" || utf8.RuneCountInString(status) > 46 || containsPhone(status) {
+		return false
+	}
+	return etaLineRE.MatchString(status) && !etaLineExclude.MatchString(status)
+}
+
 // activeCard returns the first order in the list that is still in progress, or
 // else the most recent one with active=false. unknown is a status the rules do
 // not cover, which must not be mistaken for "nothing in progress".
@@ -409,6 +421,23 @@ func activeCard(cards []rawOrderCard) (order *OrderProgress, position int, activ
 	for _, card := range cards {
 		parsed := ParseOrderProgress(card.Text, card.Status)
 		if parsed == nil {
+			if status := strings.Join(strings.Fields(strings.TrimSpace(card.Status)), " "); isOrderListETAStatus(status) {
+				lines := joinSplitLabels(normalizeLines(card.Text))
+				highlights := extractHighlights(lines, status)
+				if highlights == nil {
+					highlights = []string{}
+				}
+				return &OrderProgress{
+					StatusKey:   "in_progress",
+					StatusLabel: "进行中",
+					RawStatus:   status,
+					Stage:       1,
+					StageLabel:  "进行中",
+					ETA:         status,
+					OrderRef:    extractOrderRef(lines),
+					Highlights:  highlights,
+				}, card.Position, true, ""
+			}
 			if unknown == "" {
 				unknown = card.Status
 			}

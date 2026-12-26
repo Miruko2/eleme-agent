@@ -285,6 +285,22 @@ func TestThirdPartyOrderOnRenderedPage(t *testing.T) {
 		t.Errorf("a new distance alone must not look like progress: %+v err=%v", closer, err)
 	}
 
+	// Order-list cards showing an ETA window ("预计18:15-18:30送达") are active
+	// orders and must be focused into detail, where modifier wordings such as
+	// "骑士正在按序送货" are parsed as delivering.
+	site.set(detail, orderDetail("骑士正在按序送货", "600m"))
+	site.set(list, orderCard("示例包子铺", "预计18:15-18:30送达", "共9件", site.url(shop), site.url(detail)+"?eta")+delivered)
+	b.mustOpen(t, site.url(list))
+	if etaList, err := b.Tracker(ctx); err != nil || etaList.Order == nil || etaList.Order.StatusKey != "in_progress" || etaList.Order.ETA != "预计18:15-18:30送达" {
+		t.Errorf("ETA list status: %+v err=%v", etaList, err)
+	}
+	if opened, err := b.FocusActiveOrder(ctx); err != nil || !opened {
+		t.Fatalf("ETA list order was not opened: opened=%v err=%v", opened, err)
+	}
+	if seq, err := b.Tracker(ctx); err != nil || seq.Order == nil || seq.Order.StatusKey != "delivering" || seq.Order.RawStatus != "骑士正在按序送货" || seq.Order.DistanceM != 600 {
+		t.Errorf("sequential delivery detail: %+v err=%v", seq, err)
+	}
+
 	// New wording must not be reported as "nothing in progress".
 	site.set(list, orderCard("示例汉堡", "骑手乘坐飞船", "套餐", site.url(shop), site.url(detail))+delivered)
 	b.mustOpen(t, site.url(list))
